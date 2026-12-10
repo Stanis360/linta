@@ -250,7 +250,11 @@ function New-Verknuepfungen($konfig) {
         $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$skript`" -Modus `"$name`""
         $lnk.WorkingDirectory = $ordner
         $icon = $konfig.$name.icon
-        if ($icon) { $lnk.IconLocation = [Environment]::ExpandEnvironmentVariables($icon) }
+        if ($icon) {
+            $icon = [Environment]::ExpandEnvironmentVariables($icon)
+            if (-not [IO.Path]::IsPathRooted($icon)) { $icon = Join-Path $ordner $icon }   # z. B. symbole\gaming.ico
+            $lnk.IconLocation = $icon
+        }
         $lnk.Save()
         Write-Host "Verknuepfung erstellt: Modus $name"
     }

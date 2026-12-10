@@ -1,8 +1,13 @@
 {
   "Arbeit": {
+    "icon": "symbole\\arbeit.ico",
     "anzeige": "erweitern",
     "energie": "ausbalanciert",
-    "schliessen": ["steam", "Discord", "EpicGamesLauncher"],
+    "schliessen": [
+      "steam",
+      "Discord",
+      "EpicGamesLauncher"
+    ],
     "apps": [
       {
         "name": "Outlook",
@@ -25,9 +30,13 @@
     ]
   },
   "Gaming": {
+    "icon": "symbole\\gaming.ico",
     "anzeige": "erweitern",
     "energie": "hoechstleistung",
-    "schliessen": ["OUTLOOK", "ms-teams"],
+    "schliessen": [
+      "OUTLOOK",
+      "ms-teams"
+    ],
     "apps": [
       {
         "name": "Steam",

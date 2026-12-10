@@ -35,7 +35,7 @@ Jeder Modus hat diese Einstellungen (alle sind freiwillig):
 | `energie` | Energieplan | `hoechstleistung`, `ausbalanciert`, `energiesparen` |
 | `schliessen` | Programme, die beim Umschalten zugehen | Prozessnamen ohne `.exe`, z. B. `"steam"` |
 | `apps` | Programme, die aufgehen | Liste, siehe unten |
-| `icon` | Bild für die Desktop-Verknüpfung | z. B. `"C:\\Program Files (x86)\\Steam\\steam.exe"` |
+| `icon` | Bild für die Verknüpfung | z. B. `"symbole\\gaming.ico"` (Ordner `symbole` liegt dabei) oder ein Programm-Pfad |
 
 Pro Programm in `apps`:
 
