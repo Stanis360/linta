@@ -2,11 +2,16 @@
 import { db } from "./db.js";
 import { inPapierkorb } from "./papierkorb.js";
 import { csv } from "./sicherung.js";
+import { zustand, sperren, h, money, datum, heute, tageBis, formular, toast, versuch, leer, pfeil, bildVerkleinern } from "./ui.js";
 
-// Hilfsfunktionen kommen aus app.js (geldEinrichten)
-let h, money, datum, heute, tageBis, formular, toast, versuch, render, leer, pfeil, bildVerkleinern, sperren;
-export function geldEinrichten(hilfen) {
-  ({ h, money, datum, heute, tageBis, formular, toast, versuch, render, leer, pfeil, bildVerkleinern, sperren } = hilfen);
+const render = () => zustand.render();
+
+// werkstatt: Kunden & Aufträge der Werkstatt-App verknüpfen; reiter: Unter-Navigation oben anzeigen
+const opt = { werkstatt: true, reiter: true };
+export function geldKonfigurieren(o) {
+  Object.assign(opt, o);
+  if (o.kategorienAus) KAT_AUS = o.kategorienAus;
+  if (o.kategorienEin) KAT_EIN = o.kategorienEin;
 }
 
 // ---------------------------------------------------------------------
@@ -31,12 +36,12 @@ const INTERVALLE = {
 };
 const MWST = [[19, "19 %"], [7, "7 %"], [0, "0 % / ohne"]];
 
-const KAT_AUS = [
+let KAT_AUS = [
   "Teile & Material", "Werkzeug", "Miete", "Strom, Gas, Wasser", "Versicherung", "Tanken & Fahrzeug",
   "Telefon & Internet", "Software & Abos", "Büro", "Werbung", "Löhne", "Steuern & Abgaben",
   "Bank & Gebühren", "Bewirtung", "Entsorgung", "Privatentnahme", "Sonstiges",
 ];
-const KAT_EIN = ["Werkstatt-Leistung", "Teileverkauf", "Barverkauf", "Erstattung", "Privateinlage", "Sonstiges"];
+let KAT_EIN = ["Werkstatt-Leistung", "Teileverkauf", "Barverkauf", "Erstattung", "Privateinlage", "Sonstiges"];
 // zählen zur Kasse, aber nicht zum Geschäftsergebnis
 const NICHT_ERGEBNIS = ["Privatentnahme", "Privateinlage", "Anfangsbestand"];
 
@@ -245,12 +250,12 @@ export async function buchungFormular(b, vorgabe = {}) {
 }
 
 export async function rechnungFormular(r, vorgabe = {}) {
-  const [kunden, alle] = await Promise.all([db.list("kunden", { order: "name" }), db.list("rechnungen")]);
+  const [kunden, alle] = await Promise.all([opt.werkstatt ? db.list("kunden", { order: "name" }) : [], db.list("rechnungen")]);
   const r0 = r?.richtung || vorgabe.richtung || "ausgang";
   const w = r || {
     richtung: r0, datum: heute(), faellig: plusTage(heute(), 14), mwst: 19,
     nummer: r0 === "ausgang" ? naechsteNummer(alle) : "",
-    kategorie: r0 === "ausgang" ? "Werkstatt-Leistung" : "",
+    kategorie: r0 === "ausgang" ? KAT_EIN[0] : "",
     ...vorgabe,
   };
   const partner = (ri) => eindeutig([...(ri === "ausgang" ? kunden.map((k) => k.name) : []), ...alle.filter((x) => x.richtung === ri).map((x) => x.partner)]);
@@ -259,7 +264,7 @@ export async function rechnungFormular(r, vorgabe = {}) {
     titel: r ? `Rechnung${r.nummer ? " " + r.nummer : ""}` : r0 === "ausgang" ? "Neue Rechnung an Kunden" : "Neue Eingangsrechnung",
     felder: [
       { name: "richtung", label: "Art", typ: "select", optionen: [["ausgang", "Ausgangsrechnung – ich bekomme Geld"], ["eingang", "Eingangsrechnung – ich muss zahlen"]] },
-      { name: "partner", label: "Kunde / Lieferant", pflicht: true, vorschlaege: partner(w.richtung) },
+      { name: "partner", label: opt.werkstatt ? "Kunde / Lieferant" : "Von wem / an wen?", pflicht: true, vorschlaege: partner(w.richtung) },
       { name: "nummer", label: "Rechnungsnummer", halb: true },
       { name: "datum", label: "Rechnungsdatum", typ: "datum", pflicht: true, halb: true },
       { name: "text", label: "Wofür?", platzhalter: "z.B. Inspektion M-AB 1234, Teilelieferung" },
@@ -326,7 +331,7 @@ async function aboFormular(a) {
       { name: "auto_buchen", label: "Zahlungen automatisch als Buchung eintragen", typ: "checkbox" },
       { name: "notizen", label: "Notizen (Vertrags-/Kundennummer, Kündigungsfrist …)", typ: "textarea" },
     ],
-    werte: a || { intervall: "monat", naechste: heute(), zahlungsart: "lastschrift", richtung: "aus", mwst: 19, auto_buchen: true, kategorie: "Software & Abos" },
+    werte: a || { intervall: "monat", naechste: heute(), zahlungsart: "lastschrift", richtung: "aus", mwst: 19, auto_buchen: true, kategorie: KAT_AUS.find((k) => /abo/i.test(k)) || "" },
     async speichern(d) {
       if (!(d.betrag > 0)) throw new Error("Bitte einen Betrag größer als 0 eingeben");
       d.mwst = Number(d.mwst);
@@ -366,7 +371,7 @@ async function kasseZaehlen(stand, leerKasse) {
 //  Bausteine
 // ---------------------------------------------------------------------
 const REITER = [["geld", "Übersicht"], ["buchungen", "Buchungen"], ["rechnungen", "Rechnungen"], ["abos", "Abos"], ["kasse", "Kasse"]];
-const reiterHtml = (akt) => `<nav class="reiter">${REITER.map(([r, l]) => `<a href="#/${r}" class="${r === akt ? "an" : ""}">${l}</a>`).join("")}</nav>`;
+const reiterHtml = (akt) => !opt.reiter ? "" : `<nav class="reiter">${REITER.map(([r, l]) => `<a href="#/${r}" class="${r === akt ? "an" : ""}">${l}</a>`).join("")}</nav>`;
 
 let zeitraum = { art: "monat", versatz: 0 };
 function periode() {
@@ -546,7 +551,7 @@ export async function viewGeld() {
       <h2>Kasse <a class="btn klein" href="#/kasse">Kassenbuch ›</a></h2>
       <a class="karte kasse-karte" href="#/kasse"><span>💶 Bargeld in der Kasse</span><b class="${kasse < 0 ? "betrag aus" : ""}">${money(kasse)}</b></a>
 
-      <h2>Kunden schulden dir (${forderungen.length}) <b class="betrag ein">${money(summe(forderungen))}</b></h2>
+      <h2>${opt.werkstatt ? "Kunden schulden dir" : "Du bekommst noch"} (${forderungen.length}) <b class="betrag ein">${money(summe(forderungen))}</b></h2>
       <div class="karte liste" id="forderungen">${forderungen.slice(0, 6).map(rechnungZeile).join("") || leer("Alle Kundenrechnungen sind bezahlt 🎉")}
         ${forderungen.length > 6 ? `<a class="zeile mehr-zeile" href="#/rechnungen">Alle ${forderungen.length} anzeigen ${pfeil}</a>` : ""}</div>
 
@@ -566,17 +571,17 @@ export async function viewGeld() {
       ${ein.length ? `<h2>Einnahmen nach Kategorie</h2><div class="karte balken-liste">${balkenHtml(nachKategorie(ein), "ein")}</div>` : ""}
       ${!buchungen.length ? `<div class="karte text-block"><p><b>So geht's los:</b></p><ol class="schritte">
         <li><b>Abos eintragen</b> (Handy, Strom, Software …) – die Zahlungen bucht die App dann automatisch.</li>
-        <li><b>Kasse zählen</b> unter „Kasse“, damit der Anfangsbestand stimmt.</li>
+        <li><b>Bargeld zählen</b> unter „Kasse“, damit der Anfangsbestand stimmt.</li>
         <li>Jede <b>Barausgabe</b> mit „− Ausgabe“ erfassen und den Kassenzettel fotografieren.</li>
-        <li><b>Rechnungen</b> eintragen – Kundenrechnungen gehen auch direkt aus einem Auftrag.</li></ol></div>` : ""}
+        <li><b>Rechnungen</b> eintragen${opt.werkstatt ? " – Kundenrechnungen gehen auch direkt aus einem Auftrag" : ", die du schreibst oder bekommst"}.</li></ol></div>` : ""}
     `,
     nachher(root) {
       periodeAktivieren(root);
       root.querySelectorAll("[data-neu]").forEach((b) => (b.onclick = () => {
         const art = b.dataset.neu;
-        if (art === "rechnung") return auswahl("Welche Rechnung?", [["ausgang", "🧾 An einen Kunden (ich bekomme Geld)"], ["eingang", "📥 Von einem Lieferanten (ich muss zahlen)"]]).then((ri) => ri && rechnungFormular(null, { richtung: ri }));
+        if (art === "rechnung") return auswahl("Welche Rechnung?", [["ausgang", opt.werkstatt ? "🧾 An einen Kunden (ich bekomme Geld)" : "🧾 Ich habe sie geschrieben (ich bekomme Geld)"], ["eingang", opt.werkstatt ? "📥 Von einem Lieferanten (ich muss zahlen)" : "📥 Ich habe sie bekommen (ich muss zahlen)"]]).then((ri) => ri && rechnungFormular(null, { richtung: ri }));
         if (art === "abo") return aboFormular();
-        buchungFormular(null, { richtung: art, ...(art === "ein" ? { kategorie: "Barverkauf" } : {}) });
+        buchungFormular(null, { richtung: art, ...(art === "ein" && KAT_EIN.includes("Barverkauf") ? { kategorie: "Barverkauf" } : {}) });
       }));
       root.querySelectorAll("[data-filter-setzen]").forEach((a) => (a.onclick = () => { buchFilter = a.dataset.filterSetzen; }));
       rechnungenAktivieren(root, rechnungen);
@@ -680,8 +685,8 @@ export async function viewRechnungen() {
     html: `
       ${reiterHtml("rechnungen")}
       <div class="segment">
-        <button class="${rechRichtung === "ausgang" ? "an" : ""}" data-richtung="ausgang">An Kunden</button>
-        <button class="${rechRichtung === "eingang" ? "an" : ""}" data-richtung="eingang">Von Lieferanten</button>
+        <button class="${rechRichtung === "ausgang" ? "an" : ""}" data-richtung="ausgang">${opt.werkstatt ? "An Kunden" : "Ich bekomme Geld"}</button>
+        <button class="${rechRichtung === "eingang" ? "an" : ""}" data-richtung="eingang">${opt.werkstatt ? "Von Lieferanten" : "Ich muss zahlen"}</button>
       </div>
       <div class="kacheln zwei">
         <div class="kachel"><small>${rechRichtung === "ausgang" ? "Noch nicht bezahlt" : "Noch zu zahlen"}</small><b class="betrag ${rechRichtung === "ausgang" ? "ein" : "aus"}">${money(summe(offen))}</b></div>
@@ -691,8 +696,8 @@ export async function viewRechnungen() {
         ${[["offen", `Offen (${offen.length})`], ["bezahlt", "Bezahlt"], ["alle", "Alle"]].map(([k, l]) => `<button class="chip ${rechFilter === k ? "an" : ""}" data-rfilter="${k}">${l}</button>`).join("")}
       </div>
       <div class="karte liste">${auswahl.map(rechnungZeile).join("") || leer(rechFilter === "offen" ? "Nichts offen 🎉" : "Keine Rechnungen")}</div>
-      <button class="btn primaer breit" data-neu>＋ ${rechRichtung === "ausgang" ? "Rechnung an Kunden" : "Eingangsrechnung erfassen"}</button>
-      ${rechRichtung === "ausgang" ? `<p class="leise einleitung">Tipp: Im Auftrag gibt es „🧾 Rechnung erstellen“ – dann sind Kunde und Betrag schon eingetragen.</p>` : ""}
+      <button class="btn primaer breit" data-neu>＋ ${rechRichtung === "ausgang" ? (opt.werkstatt ? "Rechnung an Kunden" : "Rechnung, die ich geschrieben habe") : "Rechnung, die ich bezahlen muss"}</button>
+      ${rechRichtung === "ausgang" && opt.werkstatt ? `<p class="leise einleitung">Tipp: Im Auftrag gibt es „🧾 Rechnung erstellen“ – dann sind Kunde und Betrag schon eingetragen.</p>` : ""}
     `,
     nachher(root) {
       root.querySelectorAll("[data-richtung]").forEach((b) => (b.onclick = () => { rechRichtung = b.dataset.richtung; render(); }));
@@ -768,7 +773,7 @@ export async function viewKasse() {
       <p class="leise einleitung">Hier erscheint alles, was <b>bar</b> bezahlt wurde – auch bar bezahlte Rechnungen.</p>
     `,
     nachher(root) {
-      root.querySelectorAll("[data-neu]").forEach((b) => (b.onclick = () => buchungFormular(null, { richtung: b.dataset.neu, zahlungsart: "bar", ...(b.dataset.neu === "ein" ? { kategorie: "Barverkauf" } : {}) })));
+      root.querySelectorAll("[data-neu]").forEach((b) => (b.onclick = () => buchungFormular(null, { richtung: b.dataset.neu, zahlungsart: "bar", ...(b.dataset.neu === "ein" && KAT_EIN.includes("Barverkauf") ? { kategorie: "Barverkauf" } : {}) })));
       root.querySelector("[data-zaehlen]").onclick = () => versuch(() => kasseZaehlen(stand, !bar.length));
       buchungenAktivieren(root, buchungen);
     },
@@ -783,7 +788,7 @@ export async function geldHinweise() {
   const zahlen = offen.filter((r) => r.richtung === "eingang" && tageBis(r.faellig) <= 3);
   const kuendigen = abos.filter((a) => aboAktiv(a) && a.kuendbar_bis && !a.gekuendigt_zum && tageBis(a.kuendbar_bis) >= 0 && tageBis(a.kuendbar_bis) <= 14);
   const out = [];
-  if (kunden.length) out.push(`<a class="hinweis-karte" href="#/geld">🧾 ${kunden.length} Kundenrechnung${kunden.length === 1 ? "" : "en"} überfällig (${money(summe(kunden))}) <b>ansehen ›</b></a>`);
+  if (kunden.length) out.push(`<a class="hinweis-karte" href="#/geld">🧾 ${kunden.length} ${opt.werkstatt ? "Kundenrechnung" : "Rechnung an andere"}${kunden.length === 1 ? "" : "en"} überfällig (${money(summe(kunden))}) <b>ansehen ›</b></a>`);
   if (zahlen.length) out.push(`<a class="hinweis-karte" href="#/geld">📥 ${zahlen.length} Rechnung${zahlen.length === 1 ? "" : "en"} bald fällig oder überfällig (${money(summe(zahlen))}) <b>bezahlen ›</b></a>`);
   for (const a of kuendigen) out.push(`<a class="hinweis-karte" href="#/abos">🔁 „${h(a.name)}“: Kündigungsfrist endet am ${datum(a.kuendbar_bis)} <b>ansehen ›</b></a>`);
   return out.join("");

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Geld</title>
+  <meta name="theme-color" content="#0f5c45">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Geld">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    :root { --primaer: #0f5c45; }
+    @media (prefers-color-scheme: dark) { :root { --primaer: #4fbf93; } }
+  </style>
+</head>
+<body>
+  <!-- Login -->
+  <section id="login" hidden>
+    <form class="login-box">
+      <img src="icons/icon.svg" alt="" width="72" height="72">
+      <h1 id="app-name">Geld</h1>
+      <div id="login-felder">
+        <label class="feld"><span>E-Mail</span><input name="email" type="email" autocomplete="username"></label>
+        <label class="feld"><span>Passwort</span><input name="passwort" type="password" autocomplete="current-password"></label>
+      </div>
+      <p id="demo-hinweis" class="hinweis" hidden>
+        <b>Demo-Modus:</b> Es ist noch keine Datenbank eingerichtet.
+        Daten bleiben nur in diesem Browser gespeichert und werden nicht synchronisiert.
+      </p>
+      <button class="btn primaer breit" type="submit">Anmelden</button>
+    </form>
+  </section>
+
+  <!-- App -->
+  <div id="app" hidden>
+    <header class="kopf">
+      <a id="zurueck" class="kopf-knopf" href="#" hidden aria-label="Zurück">‹</a>
+      <h1 id="titel"></h1>
+      <button id="aktion" class="kopf-knopf rechts" hidden></button>
+    </header>
+    <div id="demo-banner" class="demo-banner" hidden>Demo-Modus – Daten nur auf diesem Gerät</div>
+    <main id="inhalt"></main>
+    <nav class="tabs">
+      <a href="#/geld" data-tab="geld"><span>📊</span>Übersicht</a>
+      <a href="#/buchungen" data-tab="buchungen"><span>📒</span>Buchungen</a>
+      <a href="#/rechnungen" data-tab="rechnungen"><span>🧾</span>Rechnungen</a>
+      <a href="#/abos" data-tab="abos"><span>🔁</span>Abos</a>
+      <a href="#/kasse" data-tab="kasse"><span>💶</span>Kasse</a>
+      <a href="#/mehr" data-tab="mehr"><span>⚙️</span>Mehr</a>
+    </nav>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="../vendor/supabase.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,17 +1,21 @@
 // Datensicherung: alles als ZIP herunterladen (JSON + Excel-Tabellen + Fotos) und wieder einspielen.
 import { db } from "./db.js";
 
-const TABELLEN = ["kunden", "teile", "fahrzeuge", "auftraege", "auftrag_teile", "fotos", "termine", "abos", "rechnungen", "buchungen"];
+// Welche App? "werkstatt" (Standard) oder "geld" (eigenständige Geld-App), siehe config.js
+const APP = (window.APP_CONFIG || {}).APP_ID || "werkstatt";
+const APP_NAME = { werkstatt: "Werkstatt-App", geld: "Geld-App" }[APP];
+const GELD = ["abos", "rechnungen", "buchungen"];
+const TABELLEN = APP === "geld" ? GELD : ["kunden", "teile", "fahrzeuge", "auftraege", "auftrag_teile", "fotos", "termine", ...GELD];
 // Tabellen mit Beleg-Fotos (Spalte "beleg")
 const MIT_BELEG = ["rechnungen", "buchungen"];
-const LETZTE = "werkstatt_letzte_sicherung";
+const LETZTE = APP + "_letzte_sicherung";
 
 let jszipLaden;
 function JSZip() {
   jszipLaden ||= new Promise((res, rej) => {
     if (window.JSZip) return res(window.JSZip);
     const s = document.createElement("script");
-    s.src = "vendor/jszip.min.js";
+    s.src = new URL("../vendor/jszip.min.js", import.meta.url).href;
     s.onload = () => res(window.JSZip);
     s.onerror = () => rej(new Error("ZIP-Bibliothek konnte nicht geladen werden"));
     document.head.append(s);
@@ -45,11 +49,11 @@ export async function sicherungErstellen({ mitFotos, fortschritt = () => {} }) {
     tabellen[t] = (await db.list(t)).map(({ user_id, ...r }) => r);
     zip.file(`tabellen/${t}.csv`, csv(tabellen[t]));
   }
-  zip.file("daten.json", JSON.stringify({ app: "werkstatt", version: 1, erstellt: new Date().toISOString(), tabellen }, null, 1));
+  zip.file("daten.json", JSON.stringify({ app: APP, version: 1, erstellt: new Date().toISOString(), tabellen }, null, 1));
 
   let fehlend = 0;
   if (mitFotos) {
-    const fotos = [...tabellen.fotos.map((f) => f.pfad), ...MIT_BELEG.flatMap((t) => tabellen[t].map((r) => r.beleg))].filter(Boolean);
+    const fotos = [...(tabellen.fotos || []).map((f) => f.pfad), ...MIT_BELEG.flatMap((t) => tabellen[t].map((r) => r.beleg))].filter(Boolean);
     for (let i = 0; i < fotos.length; i++) {
       fortschritt(`Foto ${i + 1} von ${fotos.length} …`);
       try {
@@ -61,7 +65,7 @@ export async function sicherungErstellen({ mitFotos, fortschritt = () => {} }) {
     }
   }
   zip.file("LIESMICH.txt",
-    "Datensicherung der Werkstatt-App\r\n\r\n" +
+    `Datensicherung der ${APP_NAME}\r\n\r\n` +
     "Wiederherstellen: In der App unter „Mehr“ → „Sicherung einspielen“ diese ZIP-Datei auswählen.\r\n" +
     "Im Ordner „tabellen“ liegen alle Daten zusätzlich als Excel-Tabellen (CSV).\r\n" +
     (mitFotos ? "Im Ordner „fotos“ liegen alle Fotos.\r\n" : "Diese Sicherung enthält KEINE Fotos.\r\n"));
@@ -69,7 +73,7 @@ export async function sicherungErstellen({ mitFotos, fortschritt = () => {} }) {
   fortschritt("Erstelle ZIP-Datei …");
   const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
   const jetzt = new Date();
-  const name = `werkstatt-sicherung-${jetzt.toISOString().slice(0, 10)}${mitFotos ? "" : "-ohne-fotos"}.zip`;
+  const name = `${APP}-sicherung-${jetzt.toISOString().slice(0, 10)}${mitFotos ? "" : "-ohne-fotos"}.zip`;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -88,7 +92,7 @@ export async function sicherungEinspielen(datei, fortschritt = () => {}) {
   const json = zip.file("daten.json");
   if (!json) throw new Error("Das ist keine gültige Sicherungsdatei (daten.json fehlt).");
   const inhalt = JSON.parse(await json.async("string"));
-  if (inhalt.app !== "werkstatt") throw new Error("Das ist keine Sicherung dieser App.");
+  if (!["werkstatt", "geld"].includes(inhalt.app)) throw new Error("Das ist keine Sicherung dieser App.");
   const t = inhalt.tabellen;
 
   // Fotos zuerst hochladen (Pfad gehört immer dem angemeldeten Benutzer)

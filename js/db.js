@@ -1,6 +1,7 @@
 // Datenzugriff: Supabase (Cloud + Sync) oder Demo-Modus (nur lokal im Browser)
 
 const cfg = window.APP_CONFIG || {};
+const APP = cfg.APP_ID || "werkstatt";
 export const DEMO = !(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
 
 // ---------------------------------------------------------------------
@@ -98,7 +99,7 @@ function supabaseBackend() {
 //  Demo-Modus (localStorage)
 // ---------------------------------------------------------------------
 function demoBackend() {
-  const key = (t) => "werkstatt_demo_" + t;
+  const key = (t) => APP + "_demo_" + t;
   const load = (t) => JSON.parse(localStorage.getItem(key(t)) || "[]");
   const save = (t, rows) => localStorage.setItem(key(t), JSON.stringify(rows));
 
@@ -142,7 +143,7 @@ function demoBackend() {
   };
 
   // Damit man in der Demo sofort etwas sieht
-  if (!localStorage.getItem(key("init"))) {
+  if (APP === "werkstatt" && !localStorage.getItem(key("init"))) {
     localStorage.setItem(key("init"), "1");
     const k = { id: crypto.randomUUID(), name: "Max Mustermann", telefon: "0171 1234567", email: "max@example.de", adresse: "Hauptstraße 1, 12345 Musterstadt", notizen: "Stammkunde", created_at: new Date().toISOString() };
     const f = { id: crypto.randomUUID(), kunde_id: k.id, kennzeichen: "M-AB 1234", marke: "VW", modell: "Golf 7", baujahr: 2016, fin: "WVWZZZAUZGW000000", km: 142000, tuev: new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10), notizen: "", created_at: new Date().toISOString() };
@@ -172,14 +173,25 @@ function demoBackend() {
     const abo2 = neu({ name: "Handyvertrag", anbieter: "Telefonanbieter", betrag: 29.99, intervall: "monat", beginn: tag(12), naechste: tag(12), zahlungsart: "lastschrift", richtung: "aus", mwst: 19, kategorie: "Telefon & Internet", auto_buchen: true });
     const abo3 = neu({ name: "Betriebshaftpflicht", anbieter: "Versicherung", betrag: 420, intervall: "jahr", beginn: tag(80), naechste: tag(80), zahlungsart: "lastschrift", richtung: "aus", mwst: 0, kategorie: "Versicherung", auto_buchen: true });
     save("abos", [abo1, abo2, abo3]);
-    save("buchungen", [
+    // In der eigenständigen Geld-App allgemeinere Kategorien
+    const KAT = APP === "geld"
+      ? { "Werkstatt-Leistung": "Rechnung / Auftrag", "Teile & Material": "Material", "Tanken & Fahrzeug": "Auto & Tanken", Bewirtung: "Essen & Trinken", Barverkauf: "Verkauf", "Software & Abos": "Abos & Software" }
+      : {};
+    const umbenennen = (rows) => rows.map((r) => {
+      const x = { ...r, kategorie: KAT[r.kategorie] || r.kategorie };
+      if (APP === "geld" && r.name === "Werkstatt-Software") x.name = "Buchhaltungs-Software";
+      return x;
+    });
+    save("rechnungen", umbenennen(load("rechnungen")));
+    save("abos", umbenennen(load("abos")));
+    save("buchungen", umbenennen([
       neu({ datum: tag(-25), richtung: "ein", betrag: 200, mwst: 0, kategorie: "Anfangsbestand", text: "Anfangsbestand", zahlungsart: "bar" }),
       neu({ datum: tag(-3), richtung: "ein", betrag: 79, mwst: 19, kategorie: "Werkstatt-Leistung", text: "Rechnung " + r3.nummer + " · Reifenwechsel", partner: r3.partner, zahlungsart: "bar", rechnung_id: r3.id }),
       neu({ datum: tag(-2), richtung: "aus", betrag: 12.49, mwst: 19, kategorie: "Teile & Material", text: "Schrauben & Kabelbinder", partner: "Baumarkt", zahlungsart: "bar" }),
       neu({ datum: tag(-1), richtung: "aus", betrag: 6.8, mwst: 7, kategorie: "Bewirtung", text: "Kaffee & Milch", partner: "Supermarkt", zahlungsart: "bar" }),
       neu({ datum: tag(-1), richtung: "aus", betrag: 68.4, mwst: 19, kategorie: "Tanken & Fahrzeug", text: "Tanken Werkstattwagen", partner: "Tankstelle", zahlungsart: "karte" }),
-      neu({ datum: tag(0), richtung: "ein", betrag: 25, mwst: 19, kategorie: "Barverkauf", text: "Scheibenwischer verkauft", zahlungsart: "bar" }),
-    ]);
+      neu({ datum: tag(0), richtung: "ein", betrag: 25, mwst: 19, kategorie: "Barverkauf", text: APP === "geld" ? "Restmaterial verkauft" : "Scheibenwischer verkauft", zahlungsart: "bar" }),
+    ]));
   }
 
   return {

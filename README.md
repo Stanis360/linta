@@ -192,6 +192,9 @@ MwSt., Kategorie und Zahlungsart herunter. Die Belege sind in der **Datensicheru
 > ⚖️ Die Umsatzsteuer-Anzeige ist nur ein grober Überschlag aus den eingetragenen Beträgen. Die App ersetzt keine
 > Buchhaltungssoftware und kein GoBD-konformes Kassenbuch. Rechnungen werden hier nur **erfasst**, nicht als PDF erstellt.
 
+**Als eigene App:** Den Geld-Bereich gibt es zusätzlich als eigenständige App unter `…/geld/`, mit eigenem Symbol
+und auf Wunsch eigener Datenbank. Einrichtung siehe [`geld/README.md`](geld/README.md).
+
 **Wichtig nach dem Update:** `supabase/schema.sql` noch einmal im Supabase SQL Editor ausführen (legt die Tabellen
 `abos`, `rechnungen` und `buchungen` an). Vorhandene Daten bleiben erhalten.
 
@@ -226,7 +229,9 @@ js/papierkorb.js      Papierkorb (30 Tage, inkl. abhängiger Daten)
 js/sicherung.js       Datensicherung als ZIP (JSON + CSV + Fotos) und Einspielen
 js/kalender.js        Termine in den Handy-Kalender (ics-Datei / Google Kalender / Abo)
 js/nachrichten.js     WhatsApp/SMS mit Textvorlagen
+js/ui.js              Gemeinsame Bausteine (Formulare, Meldungen, Formatierung) für beide Apps
 js/geld.js            Geld: Buchungen, Kasse, Rechnungen, Abos (inkl. automatischer Abo-Buchung)
+geld/                 Eigenständige Geld-App (index.html, app.js, config.js, schema.sql, Icons)
 supabase/functions/kalender/index.ts   Edge Function: Termine als abonnierbarer Kalender
 sw.js                 Service Worker (App-Dateien zwischenspeichern)
 supabase/schema.sql   Tabellen, Zugriffsschutz, Realtime, Foto-Speicher
