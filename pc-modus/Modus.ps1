@@ -16,17 +16,40 @@ $ErrorActionPreference = 'Stop'
 $skript = $MyInvocation.MyCommand.Path
 $ordner = Split-Path -Parent $skript
 $konfigDatei = Join-Path $ordner 'modi.json'
+if (-not (Test-Path $konfigDatei)) { $konfigDatei = Join-Path $ordner 'modi.beispiel.json' }
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public static class Win {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hgt, bool repaint);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    public delegate bool EnumProc(IntPtr h, IntPtr p);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr p);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    // Alle sichtbaren Hauptfenster (mit Titel) der angegebenen Prozesse
+    public static IntPtr[] Fenster(int[] pids) {
+        var set = new HashSet<uint>();
+        foreach (var p in pids) set.Add((uint)p);
+        var liste = new List<IntPtr>();
+        EnumWindows((h, x) => {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            if (set.Contains(pid) && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero && GetWindowTextLength(h) > 0)
+                liste.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return liste.ToArray();
+    }
 }
 "@
 # Echte Pixel verwenden, sonst landen Fenster bei Skalierung (125 %, 150 %) falsch
@@ -82,15 +105,34 @@ function Set-Energie($art) {
     & powercfg /setactive $plaene[$art] | Out-Null
 }
 
-function Get-Fenster($prozessName, $sekunden) {
+function Get-ProzessFenster($prozessName) {
+    $ids = @(Get-Process -Name $prozessName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    if ($ids.Count -eq 0) { return @() }
+    return @([Win]::Fenster([int[]]$ids))
+}
+
+# Wartet auf ein Fenster des Prozesses, das in $vorher noch nicht da war.
+# Kommt keins (Programm hat z. B. ein vorhandenes Fenster wiederverwendet), wird das erste vorhandene genommen.
+function Get-NeuesFenster($prozessName, $vorher, $sekunden) {
     $ende = (Get-Date).AddSeconds($sekunden)
     while ((Get-Date) -lt $ende) {
-        $p = Get-Process -Name $prozessName -ErrorAction SilentlyContinue |
-             Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
-        if ($p) { return $p.MainWindowHandle }
+        $neu = @(Get-ProzessFenster $prozessName | Where-Object { $vorher -notcontains $_ })
+        if ($neu.Count -gt 0) { return $neu[0] }
         Start-Sleep -Milliseconds 500
     }
+    $alle = @(Get-ProzessFenster $prozessName)
+    if ($alle.Count -gt 0) { return $alle[0] }
     return [IntPtr]::Zero
+}
+
+# pfad kann ein einzelner Pfad oder eine Liste sein; genommen wird der erste, den es gibt.
+# Links wie steam://... oder ms-teams: werden direkt verwendet.
+function Resolve-Pfad($pfad) {
+    foreach ($p in @($pfad)) {
+        $x = [Environment]::ExpandEnvironmentVariables($p)
+        if ($x -match '^[a-zA-Z][a-zA-Z0-9+.-]+:' -or (Test-Path $x)) { return $x }
+    }
+    return $null
 }
 
 function Set-FensterPosition($handle, $bildschirm, $maximieren) {
@@ -118,26 +160,32 @@ function Start-Modus($name, $m) {
     if ($m.anzeige) { Set-Anzeige $m.anzeige }
     if ($m.energie) { Set-Energie $m.energie }
 
+    $geschlossen = $false
     foreach ($p in @($m.schliessen)) {
         if (-not $p) { continue }
-        $laufend = Get-Process -Name $p -ErrorAction SilentlyContinue
-        if ($laufend) {
+        $fenster = @(Get-ProzessFenster $p)
+        if ($fenster.Count -gt 0) {
             Write-Host "Schliesse $p"
-            # Nur normal schliessen (wie auf X klicken), damit nichts Ungespeichertes verloren geht
-            $laufend | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+            # Jedes Fenster normal schliessen (wie auf X klicken), damit nichts Ungespeichertes verloren geht
+            foreach ($f in $fenster) { [Win]::PostMessage($f, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
+            $geschlossen = $true
         }
     }
+    if ($geschlossen) { Start-Sleep -Seconds 3 }
 
     foreach ($app in @($m.apps)) {
         if (-not $app) { continue }
-        $pfad = [Environment]::ExpandEnvironmentVariables($app.pfad)
+        $titel = if ($app.name) { $app.name } else { "$(@($app.pfad)[0])" }
+        $pfad = Resolve-Pfad $app.pfad
+        if (-not $pfad) { Write-Warning "$titel nicht gefunden (Pfad in modi.json pruefen): $(@($app.pfad) -join ' | ')"; continue }
         $prozess = if ($app.prozess) { $app.prozess } else { [IO.Path]::GetFileNameWithoutExtension($pfad) }
-        $titel = if ($app.name) { $app.name } else { $prozess }
         $warten = if ($app.wartezeit) { [int]$app.wartezeit } else { 20 }
 
-        $schonOffen = Get-Process -Name $prozess -ErrorAction SilentlyContinue
-        if ($schonOffen -and -not $app.immerNeu) {
+        $vorher = @(Get-ProzessFenster $prozess)
+        $h = [IntPtr]::Zero
+        if ((Get-Process -Name $prozess -ErrorAction SilentlyContinue) -and -not $app.immerNeu) {
             Write-Host "$titel laeuft schon"
+            if ($vorher.Count -gt 0) { $h = $vorher[0] }
         } else {
             Write-Host "Starte $titel"
             try {
@@ -147,10 +195,12 @@ function Start-Modus($name, $m) {
                 Write-Warning "$titel konnte nicht gestartet werden: $($_.Exception.Message)"
                 continue
             }
+            if ($null -ne $app.bildschirm -and "$($app.bildschirm)" -ne '') {
+                $h = Get-NeuesFenster $prozess $vorher $warten
+            }
         }
 
         if ($null -ne $app.bildschirm -and "$($app.bildschirm)" -ne '') {
-            $h = Get-Fenster $prozess $warten
             if ($h -eq [IntPtr]::Zero) {
                 Write-Warning "Kein Fenster von '$prozess' gefunden, $titel wird nicht verschoben."
             } else {
@@ -183,7 +233,7 @@ function New-Verknuepfungen($konfig) {
 
 if ($Bildschirme) { Show-Bildschirmnummern; return }
 
-if (-not (Test-Path $konfigDatei)) { throw "modi.json nicht gefunden in $ordner" }
+if (-not (Test-Path $konfigDatei)) { throw "Weder modi.json noch modi.beispiel.json gefunden in $ordner" }
 $konfig = Get-Content $konfigDatei -Raw -Encoding UTF8 | ConvertFrom-Json
 $namen = @($konfig.PSObject.Properties.Name)
 

@@ -16,7 +16,8 @@ Läuft auf Windows 10 und 11, ohne Installation.
    powershell -ExecutionPolicy Bypass -File .\Modus.ps1 -Bildschirme
    ```
    Auf jedem Bildschirm erscheint 4 Sekunden lang eine große Nummer. Bildschirm 1 ist der ganz linke.
-3. `modi.json` mit dem Editor öffnen und anpassen (siehe unten).
+3. `modi.json` mit dem Editor öffnen und anpassen (siehe unten). Gibt es keine `modi.json`, nimmt das Skript `modi.beispiel.json`.
+   Die `modi.json` wird absichtlich nicht ins (öffentliche) GitHub-Repo hochgeladen, weil darin z. B. deine E-Mail-Adresse steht.
 4. Verknüpfungen auf den Desktop legen:
    ```
    powershell -ExecutionPolicy Bypass -File .\Modus.ps1 -Verknuepfungen
@@ -41,13 +42,13 @@ Pro Programm in `apps`:
 | Einstellung | Bedeutung |
 |---|---|
 | `name` | Anzeigename (nur für die Meldungen) |
-| `pfad` | Programm-Pfad oder Link, z. B. `steam://rungameid/730` für ein Steam-Spiel. Im Pfad **doppelte** Backslashes `\\` schreiben. |
+| `pfad` | Programm-Pfad oder Link, z. B. `steam://rungameid/730` für ein Steam-Spiel. Im Pfad **doppelte** Backslashes `\\` schreiben. Auch eine Liste `["Pfad 1", "Pfad 2"]` geht, dann wird der erste genommen, den es gibt. |
 | `argumente` | Zusatz beim Start, z. B. eine Webseite für den Browser |
 | `bildschirm` | `1`, `2`, `3` … oder `"alle"` (Fenster über alle Bildschirme gezogen). Weglassen = Windows entscheidet. |
 | `maximieren` | `true` (Standard) oder `false` |
 | `prozess` | Name des Programms im Task-Manager (Details-Reiter, ohne `.exe`). Nur nötig, wenn er vom Dateinamen abweicht. |
 | `wartezeit` | Wie viele Sekunden auf das Fenster gewartet wird (Standard 20). Für langsame Programme wie Steam höher. |
-| `immerNeu` | `true` = auch starten, wenn es schon läuft (z. B. zweites Browserfenster) |
+| `immerNeu` | `true` = auch starten, wenn es schon läuft. Bei Browsern immer setzen, dann bekommt jede Webseite ihr eigenes Fenster auf ihrem Bildschirm. |
 
 **Den Pfad eines Programms finden:** Startmenü → Programm suchen → Rechtsklick → **Dateispeicherort öffnen** → Rechtsklick auf die Verknüpfung → **Eigenschaften** → Feld **Ziel**.
 
@@ -68,6 +69,7 @@ Pro Programm in `apps`:
 
 ## Wenn etwas nicht klappt
 
+- **Browser macht beim Start zusätzlich alte Fenster auf** und es landet das falsche Fenster auf dem Bildschirm: Im Browser beim Start auf **„Startseite öffnen“** statt „Da weitermachen, wo ich aufgehört habe“ stellen (Opera GX: Einstellungen → Beim Start).
 - **„Ausführung von Skripts ist deaktiviert“**: Immer über die Desktop-Verknüpfung starten, die umgeht das.
 - **Programm startet, wird aber nicht verschoben**: `prozess` stimmt nicht. Im Task-Manager unter **Details** nachsehen, wie das Programm wirklich heißt, oder die `wartezeit` erhöhen.
 - **Fenster landet auf dem falschen Bildschirm**: Mit `-Bildschirme` (Schritt 2) die Nummern nochmal prüfen.
