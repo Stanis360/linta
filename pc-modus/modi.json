@@ -1,0 +1,48 @@
+{
+  "Arbeit": {
+    "anzeige": "erweitern",
+    "energie": "ausbalanciert",
+    "schliessen": ["steam", "Discord", "EpicGamesLauncher"],
+    "apps": [
+      {
+        "name": "Outlook",
+        "pfad": "C:\\Program Files\\Microsoft Office\\root\\Office16\\OUTLOOK.EXE",
+        "bildschirm": 1
+      },
+      {
+        "name": "Teams",
+        "pfad": "ms-teams:",
+        "prozess": "ms-teams",
+        "bildschirm": 1,
+        "wartezeit": 30
+      },
+      {
+        "name": "Chrome",
+        "pfad": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        "argumente": "--new-window https://mail.google.com",
+        "bildschirm": 2
+      }
+    ]
+  },
+  "Gaming": {
+    "anzeige": "erweitern",
+    "energie": "hoechstleistung",
+    "schliessen": ["OUTLOOK", "ms-teams"],
+    "apps": [
+      {
+        "name": "Steam",
+        "pfad": "C:\\Program Files (x86)\\Steam\\steam.exe",
+        "bildschirm": 1,
+        "wartezeit": 40
+      },
+      {
+        "name": "Discord",
+        "pfad": "%LOCALAPPDATA%\\Discord\\Update.exe",
+        "argumente": "--processStart Discord.exe",
+        "prozess": "Discord",
+        "bildschirm": 2,
+        "wartezeit": 40
+      }
+    ]
+  }
+}
