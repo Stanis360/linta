@@ -46,6 +46,7 @@ Pro Programm in `apps`:
 | `argumente` | Zusatz beim Start, z. B. eine Webseite für den Browser |
 | `bildschirm` | `1`, `2`, `3` … oder `"alle"` (Fenster über alle Bildschirme gezogen). Weglassen = Windows entscheidet. |
 | `bereich` | `links`, `rechts`, `oben`, `unten` = halber Bildschirm; `oben-links`, `oben-rechts`, `unten-links`, `unten-rechts` = Viertel. Weglassen = ganzer Bildschirm. |
+| `ohneTitel` | Liste von Texten, z. B. `["WhatsApp", "Gmail"]`: Fenster mit diesen Texten im Titel werden für diesen Eintrag nicht genommen. |
 | `fenstertitel` | Text, der im Fenstertitel steht (z. B. `WhatsApp`). Ist so ein Fenster schon offen, wird es nur verschoben und nicht nochmal geöffnet. |
 | `maximieren` | `true` (Standard) oder `false` |
 | `prozess` | Name des Programms im Task-Manager (Details-Reiter, ohne `.exe`). Nur nötig, wenn er vom Dateinamen abweicht. |

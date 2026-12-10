@@ -205,10 +205,15 @@ function Start-Modus($name, $m) {
         if ($passend) {
             Write-Host "$titel ist schon offen"
             $h = $passend
-        } elseif (-not $app.fenstertitel -and (Get-Process -Name $prozess -ErrorAction SilentlyContinue) -and -not $app.immerNeu) {
+        }
+        # ohneTitel: Fenster mit diesen Texten im Titel gehoeren zu anderen Eintraegen und werden nicht genommen
+        $kandidaten = @($vorher | Where-Object { $t = [Win]::Titel($_); -not (@($app.ohneTitel) | Where-Object { $_ -and $t -like "*$_*" }) })
+        if ($passend) {
+        } elseif (-not $app.fenstertitel -and -not $app.immerNeu -and $kandidaten.Count -gt 0) {
             Write-Host "$titel laeuft schon"
-            if ($vorher.Count -gt 0) { $h = $vorher[0] }
+            $h = $kandidaten[0]
         } else {
+            # Laeuft das Programm nur im Hintergrund (z. B. Steam unten bei der Uhr), holt ein erneuter Start sein Fenster nach vorne
             Write-Host "Starte $titel"
             try {
                 if ($app.argumente) { Start-Process -FilePath $pfad -ArgumentList $app.argumente }
