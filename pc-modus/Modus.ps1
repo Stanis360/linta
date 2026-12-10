@@ -135,7 +135,7 @@ function Resolve-Pfad($pfad) {
     return $null
 }
 
-function Set-FensterPosition($handle, $bildschirm, $maximieren) {
+function Set-FensterPosition($handle, $bildschirm, $maximieren, $bereich) {
     $liste = @(Get-Bildschirme)
     if ("$bildschirm" -eq 'alle') {
         $b = [System.Windows.Forms.SystemInformation]::VirtualScreen   # ueber alle Bildschirme gezogen
@@ -148,6 +148,15 @@ function Set-FensterPosition($handle, $bildschirm, $maximieren) {
         }
         $b = $liste[$i - 1].WorkingArea
     }
+    # bereich: links / rechts / oben / unten = halber Bildschirm, sonst ganzer
+    $x = $b.X; $y = $b.Y; $w = $b.Width; $hh = $b.Height
+    switch ("$bereich") {
+        'links'  { $w = [int]($w / 2); $maximieren = $false }
+        'rechts' { $w = [int]($w / 2); $x = $x + $w; $maximieren = $false }
+        'oben'   { $hh = [int]($hh / 2); $maximieren = $false }
+        'unten'  { $hh = [int]($hh / 2); $y = $y + $hh; $maximieren = $false }
+    }
+    $b = New-Object System.Drawing.Rectangle($x, $y, $w, $hh)
     [Win]::ShowWindow($handle, 9) | Out-Null              # wiederherstellen (falls maximiert/minimiert)
     [Win]::MoveWindow($handle, $b.X, $b.Y, $b.Width, $b.Height, $true) | Out-Null
     if ($maximieren) { [Win]::ShowWindow($handle, 3) | Out-Null }   # auf diesem Bildschirm maximieren
@@ -206,8 +215,8 @@ function Start-Modus($name, $m) {
             } else {
                 Start-Sleep -Milliseconds 800   # manche Programme setzen ihr Fenster nach dem Start nochmal selbst
                 $max = if ($null -eq $app.maximieren) { $true } else { [bool]$app.maximieren }
-                Set-FensterPosition $h $app.bildschirm $max
-                Write-Host "  -> Bildschirm $($app.bildschirm)"
+                Set-FensterPosition $h $app.bildschirm $max $app.bereich
+                Write-Host "  -> Bildschirm $($app.bildschirm) $($app.bereich)"
             }
         }
     }
