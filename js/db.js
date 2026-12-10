@@ -112,11 +112,18 @@ function demoBackend() {
     ["fotos", "auftrag_id", "auftraege", "null"],
     ["termine", "kunde_id", "kunden", "null"],
     ["termine", "fahrzeug_id", "fahrzeuge", "null"],
+    ["rechnungen", "kunde_id", "kunden", "null"],
+    ["rechnungen", "auftrag_id", "auftraege", "null"],
+    ["buchungen", "rechnung_id", "rechnungen", "cascade"],
+    ["buchungen", "abo_id", "abos", "null"],
   ];
   const defaults = {
     auftraege: { status: "offen" },
     teile: { bestand: 0, mindestbestand: 0 },
     termine: { dauer_min: 60, erledigt: false },
+    buchungen: { richtung: "aus", zahlungsart: "bar", mwst: 19 },
+    rechnungen: { richtung: "ausgang", mwst: 19 },
+    abos: { richtung: "aus", intervall: "monat", zahlungsart: "lastschrift", mwst: 19, auto_buchen: true },
   };
   let listeners = [];
   const changed = () => setTimeout(() => listeners.forEach((cb) => cb()), 0);
@@ -149,6 +156,30 @@ function demoBackend() {
     save("teile", [t1, t2]);
     save("auftrag_teile", [{ id: crypto.randomUUID(), auftrag_id: a.id, teil_id: t2.id, bezeichnung: t2.name, menge: 1, preis: 49.9, created_at: new Date().toISOString() }]);
     save("termine", [{ id: crypto.randomUUID(), kunde_id: k.id, fahrzeug_id: f.id, beginn: termin.toISOString(), dauer_min: 90, titel: "Reifenwechsel auf Sommerreifen", notizen: "Reifen eingelagert", erledigt: false, created_at: new Date().toISOString() }]);
+  }
+
+  // Beispiel-Daten für den Geld-Bereich
+  if (!localStorage.getItem(key("init_geld"))) {
+    localStorage.setItem(key("init_geld"), "1");
+    const tag = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+    const neu = (o) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...o });
+    const kunde = load("kunden")[0];
+    const r1 = neu({ richtung: "ausgang", nummer: new Date().getFullYear() + "-001", partner: kunde?.name || "Max Mustermann", kunde_id: kunde?.id || null, datum: tag(-20), faellig: tag(-6), betrag: 389.9, mwst: 19, kategorie: "Werkstatt-Leistung", text: "Inspektion + Bremsen" });
+    const r2 = neu({ richtung: "eingang", nummer: "RE-48812", partner: "Teilehandel Schmidt", datum: tag(-4), faellig: tag(10), betrag: 214.2, mwst: 19, kategorie: "Teile & Material", text: "Bremsbeläge, Filter" });
+    const r3 = neu({ richtung: "ausgang", nummer: new Date().getFullYear() + "-002", partner: "Erika Beispiel", datum: tag(-3), faellig: tag(-3), betrag: 79, mwst: 19, kategorie: "Werkstatt-Leistung", text: "Reifenwechsel", bezahlt_am: tag(-3), zahlungsart: "bar" });
+    save("rechnungen", [r1, r2, r3]);
+    const abo1 = neu({ name: "Werkstatt-Software", anbieter: "Softwarefirma", betrag: 49, intervall: "monat", beginn: tag(5), naechste: tag(5), zahlungsart: "lastschrift", richtung: "aus", mwst: 19, kategorie: "Software & Abos", auto_buchen: true, kuendbar_bis: tag(20) });
+    const abo2 = neu({ name: "Handyvertrag", anbieter: "Telefonanbieter", betrag: 29.99, intervall: "monat", beginn: tag(12), naechste: tag(12), zahlungsart: "lastschrift", richtung: "aus", mwst: 19, kategorie: "Telefon & Internet", auto_buchen: true });
+    const abo3 = neu({ name: "Betriebshaftpflicht", anbieter: "Versicherung", betrag: 420, intervall: "jahr", beginn: tag(80), naechste: tag(80), zahlungsart: "lastschrift", richtung: "aus", mwst: 0, kategorie: "Versicherung", auto_buchen: true });
+    save("abos", [abo1, abo2, abo3]);
+    save("buchungen", [
+      neu({ datum: tag(-25), richtung: "ein", betrag: 200, mwst: 0, kategorie: "Anfangsbestand", text: "Anfangsbestand", zahlungsart: "bar" }),
+      neu({ datum: tag(-3), richtung: "ein", betrag: 79, mwst: 19, kategorie: "Werkstatt-Leistung", text: "Rechnung " + r3.nummer + " · Reifenwechsel", partner: r3.partner, zahlungsart: "bar", rechnung_id: r3.id }),
+      neu({ datum: tag(-2), richtung: "aus", betrag: 12.49, mwst: 19, kategorie: "Teile & Material", text: "Schrauben & Kabelbinder", partner: "Baumarkt", zahlungsart: "bar" }),
+      neu({ datum: tag(-1), richtung: "aus", betrag: 6.8, mwst: 7, kategorie: "Bewirtung", text: "Kaffee & Milch", partner: "Supermarkt", zahlungsart: "bar" }),
+      neu({ datum: tag(-1), richtung: "aus", betrag: 68.4, mwst: 19, kategorie: "Tanken & Fahrzeug", text: "Tanken Werkstattwagen", partner: "Tankstelle", zahlungsart: "karte" }),
+      neu({ datum: tag(0), richtung: "ein", betrag: 25, mwst: 19, kategorie: "Barverkauf", text: "Scheibenwischer verkauft", zahlungsart: "bar" }),
+    ]);
   }
 
   return {

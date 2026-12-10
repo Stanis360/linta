@@ -1,8 +1,8 @@
 // Service Worker: speichert nur die App-Dateien zwischen, damit die App schnell startet.
 // Daten kommen immer live aus der Datenbank.
-const VERSION = "werkstatt-v5";
+const VERSION = "werkstatt-v6";
 const DATEIEN = [
-  "./", "index.html", "config.js", "css/style.css", "js/app.js", "js/db.js", "js/papierkorb.js", "js/sicherung.js", "js/kalender.js", "js/nachrichten.js", "vendor/jszip.min.js",
+  "./", "index.html", "config.js", "css/style.css", "js/app.js", "js/db.js", "js/papierkorb.js", "js/sicherung.js", "js/kalender.js", "js/nachrichten.js", "js/geld.js", "vendor/jszip.min.js",
   "vendor/supabase.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
 ];
 

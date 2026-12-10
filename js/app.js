@@ -6,6 +6,7 @@ import {
 } from "./kalender.js";
 import { nachrichtSenden } from "./nachrichten.js";
 import { sicherungErstellen, sicherungEinspielen, letzteSicherung } from "./sicherung.js";
+import { geldEinrichten, aboBuchen, viewGeld, viewBuchungen, viewRechnungen, viewAbos, viewKasse, geldHinweise, auftragRechnung } from "./geld.js";
 
 const cfg = window.APP_CONFIG || {};
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -88,6 +89,7 @@ function formular({ titel, felder, werte = {}, speichern, loeschen, setup }) {
     for (const f of felder) {
       const el = form.elements[f.name];
       if (!el) continue;
+      if (f.typ === "beleg") { if (el.files?.[0]) daten[f.name] = el.files[0]; continue; }
       let v = f.typ === "checkbox" ? el.checked : el.value.trim();
       if (f.typ === "zahl") v = v === "" ? null : Number(v.replace(/\./g, "").replace(",", "."));
       else if (f.typ === "ganzzahl") v = v === "" ? null : parseInt(v.replace(/\D/g, ""), 10);
@@ -121,11 +123,16 @@ function feldHtml(f, wert) {
       .join("")}</select>`;
   } else if (f.typ === "checkbox") {
     return `<label class="check"><input type="checkbox" name="${f.name}" ${wert ? "checked" : ""}> ${h(f.label)}</label>`;
+  } else if (f.typ === "beleg") {
+    input = `<input id="${id}" name="${f.name}" type="file" accept="image/*">`;
+    return `<label class="feld" for="${id}"><span>📎 ${h(f.label)}${wert ? " · ✓ vorhanden, neues Foto ersetzt ihn" : ""}</span>${input}</label>`;
   } else {
     const typen = { zahl: 'type="text" inputmode="decimal"', ganzzahl: 'type="text" inputmode="numeric"', tel: 'type="tel"', email: 'type="email"', datum: 'type="date"', zeit: 'type="time"' };
     let v = wert ?? "";
     if (f.typ === "zahl" && v !== "") v = String(v).replace(".", ",");
-    input = `<input id="${id}" name="${f.name}" ${typen[f.typ] || 'type="text"'} value="${h(v)}" ${req} ${ph} ${f.gross ? 'style="text-transform:uppercase"' : ""}>`;
+    const dl = f.vorschlaege ? `list="dl_${f.name}" autocomplete="off"` : "";
+    input = `<input id="${id}" name="${f.name}" ${typen[f.typ] || 'type="text"'} value="${h(v)}" ${req} ${ph} ${dl} ${f.gross ? 'style="text-transform:uppercase"' : ""}>`;
+    if (f.vorschlaege) input += `<datalist id="dl_${f.name}">${f.vorschlaege.map((x) => `<option value="${h(x)}">`).join("")}</datalist>`;
   }
   return `<label class="feld${f.halb ? " halb" : ""}" for="${id}"><span>${h(f.label)}${f.pflicht ? " *" : ""}</span>${input}</label>`;
 }
@@ -542,11 +549,13 @@ async function viewStart() {
   const offen = auftraege.filter((a) => a.status !== "fertig");
   const knapp = teile.filter((t) => Number(t.mindestbestand) > 0 && Number(t.bestand) <= Number(t.mindestbestand));
   const tuev = fahrzeuge.filter((f) => f.tuev && tageBis(f.tuev) <= 30).sort((a, b) => a.tuev.localeCompare(b.tuev));
+  const geld = await geldHinweise().catch(() => "");
 
   return {
     titel: cfg.WERKSTATT_NAME || "Werkstatt",
     html: `
       ${sicherungsErinnerung()}
+      ${geld}
       <div class="schnell">
         <button class="btn primaer" data-neu-termin>＋ Termin</button>
         <button class="btn primaer" data-neu-kunde>＋ Kunde</button>
@@ -703,6 +712,7 @@ async function viewAuftrag(id) {
   const kunde = f && (await db.get("kunden", f.kunde_id));
   const summeTeile = teile.reduce((s, t) => s + Number(t.menge) * Number(t.preis || 0), 0);
   const gesamt = summeTeile + Number(a.arbeitslohn || 0);
+  const rechnung = await auftragRechnung(a, kunde, f, gesamt);
   return {
     titel: a.titel,
     zurueck: "#/fahrzeug/" + a.fahrzeug_id,
@@ -732,6 +742,7 @@ async function viewAuftrag(id) {
         <div><span>Arbeitslohn</span><b>${money(a.arbeitslohn || 0)}</b></div>
         <div class="gesamt"><span>Gesamt (brutto)</span><b>${money(gesamt)}</b></div>
       </div>
+      <div class="schnell">${rechnung.html}</div>
       <h2>Fotos zum Auftrag (${fotos.length})</h2>
       ${galerieHtml(fotos, { fahrzeug_id: a.fahrzeug_id, auftrag_id: id })}
     `,
@@ -747,6 +758,7 @@ async function viewAuftrag(id) {
       const bn = $("[data-benachrichtigen]", root);
       if (bn) bn.onclick = fertigMelden;
       $("[data-neu-teil]", root).onclick = () => auftragTeilFormular(a);
+      $("[data-auftrag-rechnung]", root).onclick = rechnung.oeffnen;
       $$("[data-teil-weg]", root).forEach((b) => (b.onclick = () => versuch(async () => {
         const t = teile.find((x) => x.id === b.dataset.teilWeg);
         if (!confirm(`„${t.bezeichnung}“ entfernen?${t.teil_id ? " (Wird wieder ins Lager gebucht.)" : ""}`)) return;
@@ -942,8 +954,8 @@ function sicherungsErinnerung() {
 
 const ERINNERUNGEN = [[0, "Keine"], [15, "15 Min. vorher"], [30, "30 Min. vorher"], [60, "1 Std. vorher"], [120, "2 Std. vorher"], [1440, "1 Tag vorher"]];
 
-const PK_SYMBOL = { kunde: "👤", fahrzeug: "🚗", auftrag: "📋", teil: "🔧", termin: "📅", foto: "📷" };
-const PK_NAME = { kunde: "Kunde", fahrzeug: "Fahrzeug", auftrag: "Auftrag", teil: "Teil", termin: "Termin", foto: "Foto" };
+const PK_SYMBOL = { kunde: "👤", fahrzeug: "🚗", auftrag: "📋", teil: "🔧", termin: "📅", foto: "📷", buchung: "💶", rechnung: "🧾", abo: "🔁" };
+const PK_NAME = { kunde: "Kunde", fahrzeug: "Fahrzeug", auftrag: "Auftrag", teil: "Teil", termin: "Termin", foto: "Foto", buchung: "Buchung", rechnung: "Rechnung", abo: "Abo" };
 
 function fortschrittsAnzeige() {
   const info = document.createElement("div");
@@ -1016,7 +1028,7 @@ async function viewMehr() {
 
       <h2>Datensicherung</h2>
       <div class="karte text-block">
-        <p>Lädt <b>alle Daten</b> als ZIP-Datei herunter: Kunden, Fahrzeuge, Aufträge, Termine, Teile und auf Wunsch alle Fotos.
+        <p>Lädt <b>alle Daten</b> als ZIP-Datei herunter: Kunden, Fahrzeuge, Aufträge, Termine, Teile, Buchungen, Rechnungen, Abos und auf Wunsch alle Fotos und Belege.
         Die Datei am besten auf einen USB-Stick oder in eine Cloud (z.B. Google Drive) kopieren. <b>Empfehlung: einmal im Monat.</b></p>
         <p class="leise">Letzte Sicherung auf diesem Gerät: <b>${l ? datum(l) + ", " + uhrzeit(l) + " Uhr" : "noch nie"}</b></p>
         <button class="btn primaer breit" data-sichern="1">💾 Sicherung mit Fotos herunterladen</button>
@@ -1109,7 +1121,8 @@ async function viewMehr() {
         if (r) {
           const a = r.anzahl;
           alert(`Sicherung vom ${datum(r.erstellt)} eingespielt:\n\n` +
-            `${a.kunden || 0} Kunden\n${a.fahrzeuge || 0} Fahrzeuge\n${a.auftraege || 0} Aufträge\n${a.termine || 0} Termine\n${a.teile || 0} Teile\n${a.fotos || 0} Fotos` +
+            `${a.kunden || 0} Kunden\n${a.fahrzeuge || 0} Fahrzeuge\n${a.auftraege || 0} Aufträge\n${a.termine || 0} Termine\n${a.teile || 0} Teile\n${a.fotos || 0} Fotos\n` +
+            `${a.buchungen || 0} Buchungen\n${a.rechnungen || 0} Rechnungen\n${a.abos || 0} Abos` +
             (r.ohneDatei ? `\n\n${r.ohneDatei} Foto(s) waren nicht in der Sicherung enthalten und wurden übersprungen.` : ""));
           render();
         }
@@ -1139,11 +1152,17 @@ function nichtGefunden() {
 // ---------------------------------------------------------------------
 //  Router
 // ---------------------------------------------------------------------
+geldEinrichten({
+  h, money, datum, heute, tageBis, formular, toast, versuch, render, leer, pfeil, bildVerkleinern,
+  sperren: (an) => { dialogOffen = an; if (!an && renderWartet) { renderWartet = false; render(); } },
+});
+
 const ROUTEN = {
+  geld: viewGeld, buchungen: viewBuchungen, rechnungen: viewRechnungen, abos: viewAbos, kasse: viewKasse,
   start: viewStart, kunden: viewKunden, kunde: viewKunde, fahrzeug: viewFahrzeug,
   auftrag: viewAuftrag, termine: viewTermine, teile: viewTeile, mehr: viewMehr, erinnerungen: viewErinnerungen,
 };
-const TAB_VON = { start: "start", kunden: "kunden", kunde: "kunden", fahrzeug: "kunden", auftrag: "kunden", termine: "termine", teile: "teile", mehr: "mehr", erinnerungen: "start" };
+const TAB_VON = { geld: "geld", buchungen: "geld", rechnungen: "geld", abos: "geld", kasse: "geld", start: "start", kunden: "kunden", kunde: "kunden", fahrzeug: "kunden", auftrag: "kunden", termine: "termine", teile: "teile", mehr: "mehr", erinnerungen: "start" };
 
 let renderNr = 0;
 let letzteRoute = "";
@@ -1208,6 +1227,7 @@ function appStarten() {
 
   window.addEventListener("hashchange", render);
   aufraeumen().catch(console.error);
+  aboBuchen().catch(console.error);
 
   let timer;
   db.onChange(() => {

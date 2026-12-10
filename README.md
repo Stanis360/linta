@@ -15,6 +15,9 @@ Eine einfache App für eine Kfz-Werkstatt. Sie läuft auf **Handy, Tablet und PC
 - **Kunden per WhatsApp/SMS benachrichtigen**: „Auto ist fertig“, TÜV-Erinnerung, Terminerinnerung, mit fertigen Texten
 - **Papierkorb** (30 Tage) und **Datensicherung** als ZIP-Datei inkl. Fotos
 - **Termine im Handy-Kalender**: aufs iPhone automatisch per Kalender-Abo (pro Gerät ein- oder ausschaltbar)
+- **Geld**: Einnahmen & Ausgaben, **Barausgaben mit Beleg-Foto**, **Kassenbuch**, **Rechnungen** an Kunden und von Lieferanten
+  (offen / überfällig / bezahlt), **Abos & Verträge** mit automatischer Buchung und Kündigungs-Erinnerung, Monats-/Jahresübersicht,
+  Umsatzsteuer grob überschlagen, Export als Excel-Tabelle (siehe [Geld-Bereich](#geld-bereich))
 
 Ohne Einrichtung startet die App im **Demo-Modus**. Dann bleiben die Daten nur im Browser dieses einen Geräts, und es gibt keinen Sync.
 
@@ -165,6 +168,33 @@ Das ist gefahrlos, vorhandene Daten bleiben erhalten.
 Der Kalender-Eintrag ist hier eine Kopie. Wird der Termin in der App verschoben, bietet die App an, ihn neu
 einzutragen. Den alten Eintrag im Handy-Kalender muss man dann von Hand löschen.
 
+## Geld-Bereich
+
+Unten im Menü auf **💶 Geld**. Oben lässt sich zwischen **Übersicht, Buchungen, Rechnungen, Abos und Kasse** wechseln.
+
+| Was | Wie |
+|---|---|
+| **Kleine Barausgabe** (Kaffee, Schrauben …) | **„− Ausgabe“** → Betrag, „Wofür?“, Kassenzettel fotografieren → Speichern. Dauert 10 Sekunden. |
+| **Bareinnahme** (z.B. Scheibenwischer verkauft) | **„＋ Einnahme“** |
+| **Rechnung an einen Kunden** | Im **Auftrag** auf **„🧾 Rechnung erstellen“**: Kunde, Betrag und Rechnungsnummer (2026-001, 2026-002 …) sind schon eingetragen. Oder unter **Rechnungen → ＋**. |
+| **Rechnung von einem Lieferanten** | **Rechnungen → „Von Lieferanten“ → ＋**, Rechnung abfotografieren, „Zahlbar bis“ eintragen |
+| **Rechnung ist bezahlt** | In der Liste auf **✓** tippen und wählen, wie bezahlt wurde (bar, Karte, Überweisung …). Die Zahlung wird automatisch gebucht; bar bezahlte Rechnungen landen in der Kasse. |
+| **Abos & Verträge** (Handy, Strom, Software, Versicherung …) | **Abos → ＋**: Betrag, wie oft, nächste Abbuchung. Die App trägt jede Zahlung am Fälligkeitstag **automatisch als Ausgabe** ein. Mit „Kündigen spätestens bis“ kommt 30 Tage vorher ein Hinweis. |
+| **Kasse** | Zeigt das Kassenbuch mit laufendem Kassenstand. Zu Beginn einmal **„Kasse zählen“** (= Anfangsbestand). Später regelmäßig zählen: Weicht der Betrag ab, bucht die App auf Wunsch eine Kassendifferenz. |
+
+**Übersicht:** Einnahmen, Ausgaben und Gewinn pro Monat oder Jahr, was Kunden noch schulden, was du noch zahlen musst,
+Abo-Kosten pro Monat und Ausgaben nach Kategorie. „Privatentnahme“, „Privateinlage“ und „Anfangsbestand“ zählen zur Kasse,
+aber nicht zum Gewinn. Überfällige Kundenrechnungen und anstehende Kündigungsfristen erscheinen auch auf der Startseite.
+
+**Für den Steuerberater:** **Buchungen → „… als Excel-Tabelle (CSV)“** lädt den gewählten Monat bzw. das Jahr mit Brutto, Netto,
+MwSt., Kategorie und Zahlungsart herunter. Die Belege sind in der **Datensicherung** (mit Fotos) enthalten.
+
+> ⚖️ Die Umsatzsteuer-Anzeige ist nur ein grober Überschlag aus den eingetragenen Beträgen. Die App ersetzt keine
+> Buchhaltungssoftware und kein GoBD-konformes Kassenbuch. Rechnungen werden hier nur **erfasst**, nicht als PDF erstellt.
+
+**Wichtig nach dem Update:** `supabase/schema.sql` noch einmal im Supabase SQL Editor ausführen (legt die Tabellen
+`abos`, `rechnungen` und `buchungen` an). Vorhandene Daten bleiben erhalten.
+
 ## Datensicherung & Papierkorb
 
 **Papierkorb:** Alles, was gelöscht wird (Kunden, Fahrzeuge, Aufträge, Termine, Teile, Fotos), landet zuerst im
@@ -196,6 +226,7 @@ js/papierkorb.js      Papierkorb (30 Tage, inkl. abhängiger Daten)
 js/sicherung.js       Datensicherung als ZIP (JSON + CSV + Fotos) und Einspielen
 js/kalender.js        Termine in den Handy-Kalender (ics-Datei / Google Kalender / Abo)
 js/nachrichten.js     WhatsApp/SMS mit Textvorlagen
+js/geld.js            Geld: Buchungen, Kasse, Rechnungen, Abos (inkl. automatischer Abo-Buchung)
 supabase/functions/kalender/index.ts   Edge Function: Termine als abonnierbarer Kalender
 sw.js                 Service Worker (App-Dateien zwischenspeichern)
 supabase/schema.sql   Tabellen, Zugriffsschutz, Realtime, Foto-Speicher

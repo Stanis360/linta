@@ -3,7 +3,7 @@ import { db } from "./db.js";
 
 export const AUFBEWAHRUNG_TAGE = 30;
 // Reihenfolge beim Wiederherstellen (wegen Verknüpfungen)
-const REIHENFOLGE = ["kunden", "teile", "fahrzeuge", "auftraege", "auftrag_teile", "fotos", "termine"];
+const REIHENFOLGE = ["kunden", "teile", "fahrzeuge", "auftraege", "auftrag_teile", "fotos", "termine", "abos", "rechnungen", "buchungen"];
 
 const ohneUser = (r) => { const { user_id, ...rest } = r; return rest; };
 
@@ -17,6 +17,7 @@ async function sammeln(typ, id) {
   const auftrag = async (a, fotoLinks) => {
     add("auftraege", [a]);
     add("auftrag_teile", await db.list("auftrag_teile", { eq: { auftrag_id: a.id } }));
+    await link("rechnungen", "auftrag_id", a.id);
     if (fotoLinks) await link("fotos", "auftrag_id", a.id);
   };
   const fahrzeug = async (f) => {
@@ -26,7 +27,7 @@ async function sammeln(typ, id) {
     await link("termine", "fahrzeug_id", f.id);
   };
 
-  const tabelle = { kunde: "kunden", fahrzeug: "fahrzeuge", auftrag: "auftraege", teil: "teile", termin: "termine", foto: "fotos" }[typ];
+  const tabelle = { kunde: "kunden", fahrzeug: "fahrzeuge", auftrag: "auftraege", teil: "teile", termin: "termine", foto: "fotos", buchung: "buchungen", rechnung: "rechnungen", abo: "abos" }[typ];
   const row = await db.get(tabelle, id);
   if (!row) throw new Error("Eintrag nicht gefunden");
   let titel;
@@ -35,6 +36,7 @@ async function sammeln(typ, id) {
     add("kunden", [row]);
     for (const f of await db.list("fahrzeuge", { eq: { kunde_id: id } })) await fahrzeug(f);
     await link("termine", "kunde_id", id);
+    await link("rechnungen", "kunde_id", id);
   } else if (typ === "fahrzeug") {
     titel = [row.kennzeichen, row.marke, row.modell].filter(Boolean).join(" ") || "Fahrzeug";
     await fahrzeug(row);
@@ -51,6 +53,18 @@ async function sammeln(typ, id) {
   } else if (typ === "foto") {
     titel = row.beschreibung || "Foto";
     add("fotos", [row]);
+  } else if (typ === "buchung") {
+    const betrag = Number(row.betrag).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+    titel = `${row.text || row.kategorie || (row.richtung === "ein" ? "Einnahme" : "Ausgabe")} (${row.richtung === "ein" ? "+" : "−"}${betrag})`;
+    add("buchungen", [row]);
+  } else if (typ === "rechnung") {
+    titel = [row.nummer && "Nr. " + row.nummer, row.partner].filter(Boolean).join(" · ") || "Rechnung";
+    add("rechnungen", [row]);
+    add("buchungen", await db.list("buchungen", { eq: { rechnung_id: id } }));
+  } else if (typ === "abo") {
+    titel = row.name;
+    add("abos", [row]);
+    await link("buchungen", "abo_id", id);
   }
   return { tabelle, titel, daten: { zeilen, links } };
 }
@@ -71,7 +85,8 @@ export async function wiederherstellen(eintrag) {
 }
 
 export async function endgueltigLoeschen(eintrag) {
-  const pfade = (eintrag.daten.zeilen.fotos || []).map((f) => f.pfad);
+  const z = eintrag.daten.zeilen;
+  const pfade = [...(z.fotos || []).map((f) => f.pfad), ...[...(z.buchungen || []), ...(z.rechnungen || [])].map((r) => r.beleg)].filter(Boolean);
   await db.remove("papierkorb", eintrag.id);
   await db.removePhotos(pfade).catch(console.error);
 }

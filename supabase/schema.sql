@@ -124,6 +124,75 @@ create table if not exists kalender_abos (
   created_at        timestamptz not null default now()
 );
 
+-- ---------- Geld: Abos, Rechnungen, Buchungen ----------
+
+-- Abos & Verträge (regelmäßige Zahlungen)
+create table if not exists abos (
+  id              uuid primary key default gen_random_uuid(),
+  user_id         uuid not null default auth.uid() references auth.users on delete cascade,
+  name            text not null,
+  anbieter        text,
+  betrag          numeric(12,2) not null,
+  richtung        text not null default 'aus' check (richtung in ('ein','aus')),
+  intervall       text not null default 'monat' check (intervall in ('woche','monat','quartal','halbjahr','jahr')),
+  beginn          date,
+  naechste        date,
+  zahlungsart     text,
+  mwst            numeric(4,1) default 19,
+  kategorie       text,
+  auto_buchen     boolean not null default true,
+  kuendbar_bis    date,
+  gekuendigt_zum  date,
+  notizen         text,
+  created_at      timestamptz not null default now()
+);
+
+-- Rechnungen: ausgang = an Kunden, eingang = von Lieferanten
+create table if not exists rechnungen (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users on delete cascade,
+  richtung     text not null default 'ausgang' check (richtung in ('ausgang','eingang')),
+  nummer       text,
+  partner      text,
+  kunde_id     uuid references kunden on delete set null,
+  auftrag_id   uuid references auftraege on delete set null,
+  datum        date not null default current_date,
+  faellig      date,
+  betrag       numeric(12,2) not null,
+  mwst         numeric(4,1) default 19,
+  kategorie    text,
+  text         text,
+  bezahlt_am   date,
+  zahlungsart  text,
+  beleg        text,
+  notizen      text,
+  created_at   timestamptz not null default now()
+);
+
+-- Buchungen: jede tatsächliche Geldbewegung (bar, Karte, Überweisung …)
+create table if not exists buchungen (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users on delete cascade,
+  datum        date not null default current_date,
+  richtung     text not null check (richtung in ('ein','aus')),
+  betrag       numeric(12,2) not null,
+  mwst         numeric(4,1) default 19,
+  kategorie    text,
+  text         text,
+  partner      text,
+  zahlungsart  text not null default 'bar',
+  beleg        text,
+  abo_id       uuid references abos on delete set null,
+  rechnung_id  uuid references rechnungen on delete cascade,
+  created_at   timestamptz not null default now()
+);
+
+create index if not exists buchungen_datum_idx      on buchungen (datum);
+create index if not exists buchungen_rechnung_idx   on buchungen (rechnung_id);
+create index if not exists rechnungen_auftrag_idx   on rechnungen (auftrag_id);
+-- verhindert, dass zwei Geräte dieselbe Abo-Zahlung doppelt buchen
+create unique index if not exists buchungen_abo_datum_idx on buchungen (abo_id, datum) where abo_id is not null;
+
 create index if not exists fahrzeuge_kunde_idx     on fahrzeuge (kunde_id);
 create index if not exists auftraege_fahrzeug_idx  on auftraege (fahrzeug_id);
 create index if not exists auftrag_teile_idx       on auftrag_teile (auftrag_id);
@@ -135,7 +204,7 @@ create index if not exists termine_beginn_idx      on termine (beginn);
 do $$
 declare t text;
 begin
-  foreach t in array array['kunden','fahrzeuge','auftraege','teile','auftrag_teile','fotos','termine','papierkorb','kalender_abos']
+  foreach t in array array['kunden','fahrzeuge','auftraege','teile','auftrag_teile','fotos','termine','papierkorb','kalender_abos','abos','rechnungen','buchungen']
   loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists "nur eigene daten" on %I', t);
@@ -150,7 +219,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['kunden','fahrzeuge','auftraege','teile','auftrag_teile','fotos','termine','papierkorb']
+  foreach t in array array['kunden','fahrzeuge','auftraege','teile','auftrag_teile','fotos','termine','papierkorb','abos','rechnungen','buchungen']
   loop
     if not exists (
       select 1 from pg_publication_tables

@@ -1,7 +1,9 @@
 // Datensicherung: alles als ZIP herunterladen (JSON + Excel-Tabellen + Fotos) und wieder einspielen.
 import { db } from "./db.js";
 
-const TABELLEN = ["kunden", "teile", "fahrzeuge", "auftraege", "auftrag_teile", "fotos", "termine"];
+const TABELLEN = ["kunden", "teile", "fahrzeuge", "auftraege", "auftrag_teile", "fotos", "termine", "abos", "rechnungen", "buchungen"];
+// Tabellen mit Beleg-Fotos (Spalte "beleg")
+const MIT_BELEG = ["rechnungen", "buchungen"];
 const LETZTE = "werkstatt_letzte_sicherung";
 
 let jszipLaden;
@@ -22,7 +24,7 @@ export function letzteSicherung() {
 }
 
 // CSV mit ; und BOM, damit Excel Umlaute und Spalten richtig erkennt
-function csv(rows) {
+export function csv(rows) {
   if (!rows.length) return "﻿";
   const spalten = [...new Set(rows.flatMap(Object.keys))].filter((s) => s !== "user_id");
   const zelle = (v) => {
@@ -47,11 +49,11 @@ export async function sicherungErstellen({ mitFotos, fortschritt = () => {} }) {
 
   let fehlend = 0;
   if (mitFotos) {
-    const fotos = tabellen.fotos;
+    const fotos = [...tabellen.fotos.map((f) => f.pfad), ...MIT_BELEG.flatMap((t) => tabellen[t].map((r) => r.beleg))].filter(Boolean);
     for (let i = 0; i < fotos.length; i++) {
       fortschritt(`Foto ${i + 1} von ${fotos.length} …`);
       try {
-        zip.file("fotos/" + fotos[i].pfad.split("/").pop(), await db.downloadPhoto(fotos[i].pfad), { binary: true });
+        zip.file("fotos/" + fotos[i].split("/").pop(), await db.downloadPhoto(fotos[i]), { binary: true });
       } catch (e) {
         console.error(e);
         fehlend++;
@@ -106,6 +108,18 @@ export async function sicherungEinspielen(datei, fortschritt = () => {}) {
     }
   }
   t.fotos = fotos;
+
+  // Belege von Rechnungen und Buchungen
+  for (const name of MIT_BELEG) {
+    for (const r of t[name] || []) {
+      if (!r.beleg) continue;
+      const eintrag = zip.file("fotos/" + r.beleg.split("/").pop());
+      if (eintrag) {
+        fortschritt("Belege …");
+        r.beleg = await db.uploadPhoto(new Blob([await eintrag.async("uint8array")], { type: "image/jpeg" }), r.beleg.split("/").pop());
+      }
+    }
+  }
 
   const anzahl = {};
   for (const name of TABELLEN) {
