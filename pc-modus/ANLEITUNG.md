@@ -45,7 +45,8 @@ Pro Programm in `apps`:
 | `pfad` | Programm-Pfad oder Link, z. B. `steam://rungameid/730` für ein Steam-Spiel. Im Pfad **doppelte** Backslashes `\\` schreiben. Auch eine Liste `["Pfad 1", "Pfad 2"]` geht, dann wird der erste genommen, den es gibt. |
 | `argumente` | Zusatz beim Start, z. B. eine Webseite für den Browser |
 | `bildschirm` | `1`, `2`, `3` … oder `"alle"` (Fenster über alle Bildschirme gezogen). Weglassen = Windows entscheidet. |
-| `bereich` | `links`, `rechts`, `oben` oder `unten` = halber Bildschirm. So passen zwei Programme nebeneinander auf einen Bildschirm. Weglassen = ganzer Bildschirm. |
+| `bereich` | `links`, `rechts`, `oben`, `unten` = halber Bildschirm; `oben-links`, `oben-rechts`, `unten-links`, `unten-rechts` = Viertel. Weglassen = ganzer Bildschirm. |
+| `fenstertitel` | Text, der im Fenstertitel steht (z. B. `WhatsApp`). Ist so ein Fenster schon offen, wird es nur verschoben und nicht nochmal geöffnet. |
 | `maximieren` | `true` (Standard) oder `false` |
 | `prozess` | Name des Programms im Task-Manager (Details-Reiter, ohne `.exe`). Nur nötig, wenn er vom Dateinamen abweicht. |
 | `wartezeit` | Wie viele Sekunden auf das Fenster gewartet wird (Standard 20). Für langsame Programme wie Steam höher. |

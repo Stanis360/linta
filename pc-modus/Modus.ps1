@@ -33,6 +33,8 @@ public static class Win {
     public delegate bool EnumProc(IntPtr h, IntPtr p);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr p);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder sb, int max);
+    public static string Titel(IntPtr h) { var sb = new System.Text.StringBuilder(512); GetWindowText(h, sb, 512); return sb.ToString(); }
     [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -148,13 +150,16 @@ function Set-FensterPosition($handle, $bildschirm, $maximieren, $bereich) {
         }
         $b = $liste[$i - 1].WorkingArea
     }
-    # bereich: links / rechts / oben / unten = halber Bildschirm, sonst ganzer
+    # bereich: links / rechts / oben / unten = halber Bildschirm,
+    # oben-links / oben-rechts / unten-links / unten-rechts = Viertel, sonst ganzer Bildschirm
     $x = $b.X; $y = $b.Y; $w = $b.Width; $hh = $b.Height
-    switch ("$bereich") {
-        'links'  { $w = [int]($w / 2); $maximieren = $false }
-        'rechts' { $w = [int]($w / 2); $x = $x + $w; $maximieren = $false }
-        'oben'   { $hh = [int]($hh / 2); $maximieren = $false }
-        'unten'  { $hh = [int]($hh / 2); $y = $y + $hh; $maximieren = $false }
+    $teil = "$bereich".ToLower()
+    if ($teil) {
+        $maximieren = $false
+        if ($teil -match 'links|rechts') { $w = [int]($b.Width / 2) }
+        if ($teil -match 'rechts')       { $x = $b.X + $w }
+        if ($teil -match 'oben|unten')   { $hh = [int]($b.Height / 2) }
+        if ($teil -match 'unten')        { $y = $b.Y + $hh }
     }
     $b = New-Object System.Drawing.Rectangle($x, $y, $w, $hh)
     [Win]::ShowWindow($handle, 9) | Out-Null              # wiederherstellen (falls maximiert/minimiert)
@@ -192,7 +197,15 @@ function Start-Modus($name, $m) {
 
         $vorher = @(Get-ProzessFenster $prozess)
         $h = [IntPtr]::Zero
-        if ((Get-Process -Name $prozess -ErrorAction SilentlyContinue) -and -not $app.immerNeu) {
+        $passend = $null
+        if ($app.fenstertitel) {
+            # Fenster mit diesem Text im Titel schon offen? Dann nur verschieben, nicht nochmal oeffnen.
+            $passend = $vorher | Where-Object { [Win]::Titel($_) -like "*$($app.fenstertitel)*" } | Select-Object -First 1
+        }
+        if ($passend) {
+            Write-Host "$titel ist schon offen"
+            $h = $passend
+        } elseif (-not $app.fenstertitel -and (Get-Process -Name $prozess -ErrorAction SilentlyContinue) -and -not $app.immerNeu) {
             Write-Host "$titel laeuft schon"
             if ($vorher.Count -gt 0) { $h = $vorher[0] }
         } else {
