@@ -320,3 +320,27 @@ a.btn { text-align: center; }
   .wt { flex-direction: column; gap: 2px; }
   .tag { min-height: 120px; }
 }
+
+/* ---------- Rechnungen ---------- */
+.voll { width: 100%; margin: 0; }
+.abstand-oben { margin-top: 12px; }
+.badge.gruen { background: var(--gruen-bg); color: var(--gruen); }
+.badge.blau { background: var(--blau-bg); color: var(--primaer); }
+.betrag { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-variant-numeric: tabular-nums; }
+.durch { text-decoration: line-through; color: var(--leise); }
+.vorschau > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--linie); font-size: 15px; }
+.vorschau > div span { min-width: 0; overflow-wrap: anywhere; }
+.vorschau > div b { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+.vorschau > div:last-child { border-bottom: 0; }
+.vorschau .gesamt { font-size: 17px; }
+.vorschau .gesamt b { font-weight: 700; }
+.vorschau .klein { color: var(--leise); font-size: 14px; }
+.beleg .btn.breit { margin-top: 0; }
+.beleg .info-zeile b .badge { margin-right: 4px; }
+.logo-feld { display: flex; flex-direction: column; gap: 6px; }
+.logo-zeile { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.logo-zeile img { max-height: 48px; max-width: 160px; background: #fff; border-radius: 6px; padding: 4px; border: 1px solid var(--linie); }
+.kacheln { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.kachel { padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.kachel small { color: var(--leise); font-size: 13px; }
+.kachel b { font-size: 20px; font-variant-numeric: tabular-nums; }

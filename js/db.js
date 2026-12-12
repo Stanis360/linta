@@ -117,6 +117,7 @@ function demoBackend() {
     auftraege: { status: "offen" },
     teile: { bestand: 0, mindestbestand: 0 },
     termine: { dauer_min: 60, erledigt: false },
+    belege: { storniert: false, bezahlt_am: null },
   };
   let listeners = [];
   const changed = () => setTimeout(() => listeners.forEach((cb) => cb()), 0);

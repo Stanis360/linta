@@ -6,6 +6,10 @@ import {
 } from "./kalender.js";
 import { nachrichtSenden } from "./nachrichten.js";
 import { sicherungErstellen, sicherungEinspielen, letzteSicherung } from "./sicherung.js";
+import {
+  ART_NAME, ZAHLUNG, firmaLaden, firmaSpeichern, firmaLuecken, positionenAusAuftrag, berechnen, belegErstellen, stornieren,
+  pdfErzeugen, pdfDatei, kannTeilen, pdfTeilen, pdfHerunterladen, belegTitel, euro,
+} from "./rechnung.js";
 
 const cfg = window.APP_CONFIG || {};
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -51,7 +55,7 @@ async function versuch(fn) {
 let dialogOffen = false;
 let renderWartet = false;
 
-function formular({ titel, felder, werte = {}, speichern, loeschen, setup }) {
+function formular({ titel, felder, werte = {}, speichern, loeschen, setup, knopf = "Speichern", oben = "" }) {
   const modal = document.createElement("div");
   modal.className = "modal";
   modal.innerHTML = `
@@ -59,9 +63,10 @@ function formular({ titel, felder, werte = {}, speichern, loeschen, setup }) {
       <div class="sheet-kopf">
         <button type="button" class="btn-text" data-abbrechen>Abbrechen</button>
         <strong>${h(titel)}</strong>
-        <button type="submit" class="btn-text stark">Speichern</button>
+        <button type="submit" class="btn-text stark">${h(knopf)}</button>
       </div>
       <div class="sheet-inhalt">
+        ${oben}
         ${felder.map((f) => feldHtml(f, werte[f.name])).join("")}
         ${loeschen ? `<button type="button" class="btn gefahr breit" data-loeschen>Löschen</button>` : ""}
       </div>
@@ -449,6 +454,278 @@ function kalenderAngebot(termin, kunde, fahrzeug, geaendert) {
 }
 
 // ---------------------------------------------------------------------
+//  Rechnungen & Kostenvoranschläge
+// ---------------------------------------------------------------------
+async function logoVerkleinern(datei, max = 600) {
+  const url = URL.createObjectURL(datei);
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error("Bild konnte nicht gelesen werden"));
+      i.src = url;
+    });
+    const f = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * f);
+    c.height = Math.round(img.naturalHeight * f);
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const png = c.toDataURL("image/png");
+    if (png.length < 250e3) return png;
+    // Große Fotos als JPEG auf weißem Grund (JPEG kennt keine Transparenz)
+    ctx.globalCompositeOperation = "destination-over";
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function firmaFormular(danach) {
+  const firma = await firmaLaden();
+  let logo = firma?.logo || null;
+  formular({
+    titel: "Firmendaten für Rechnungen",
+    oben: `<p class="leise voll">Diese Angaben stehen auf jeder Rechnung. Pflicht sind Name, Anschrift und Steuernummer
+      (oder USt-IdNr.). Geänderte Daten gelten nur für neue Rechnungen.</p>`,
+    felder: [
+      { name: "name", label: "Name der Werkstatt", pflicht: true, platzhalter: "Kfz-Werkstatt Mustermann" },
+      { name: "inhaber", label: "Inhaber", platzhalter: "Max Mustermann" },
+      { name: "strasse", label: "Straße und Hausnummer", pflicht: true },
+      { name: "plz_ort", label: "PLZ und Ort", pflicht: true, platzhalter: "12345 Musterstadt" },
+      { name: "telefon", label: "Telefon", typ: "tel", halb: true },
+      { name: "email", label: "E-Mail", typ: "email", halb: true },
+      { name: "steuernummer", label: "Steuernummer", halb: true, platzhalter: "123/456/78901" },
+      { name: "ust_id", label: "USt-IdNr. (falls vorhanden)", halb: true, platzhalter: "DE123456789" },
+      { name: "bank", label: "Bank", platzhalter: "Sparkasse Musterstadt" },
+      { name: "iban", label: "IBAN", halb: true, gross: true },
+      { name: "bic", label: "BIC", halb: true, gross: true },
+      { name: "preise_brutto", label: "Preise in der App (Teile, Arbeitslohn) sind …", typ: "select", optionen: [["true", "Bruttopreise – MwSt. ist schon enthalten"], ["false", "Nettopreise – MwSt. kommt noch dazu"]] },
+      { name: "mwst_satz", label: "MwSt.-Satz (%)", typ: "zahl", halb: true },
+      { name: "zahlungsziel", label: "Zahlungsziel (Tage)", typ: "ganzzahl", halb: true },
+      { name: "kleinunternehmer", label: "Kleinunternehmer (§ 19 UStG) – keine MwSt. auf der Rechnung", typ: "checkbox" },
+      { name: "fusstext", label: "Zusätzlicher Text unter jeder Rechnung (optional)", typ: "textarea", platzhalter: "z.B. Gewährleistung, Öffnungszeiten …" },
+    ],
+    werte: firma
+      ? { ...firma, preise_brutto: String(firma.preise_brutto !== false) }
+      : { name: cfg.WERKSTATT_NAME && cfg.WERKSTATT_NAME !== "Werkstatt" ? cfg.WERKSTATT_NAME : "", mwst_satz: 19, zahlungsziel: 14, preise_brutto: "true" },
+    setup(form) {
+      const box = document.createElement("div");
+      box.className = "logo-feld voll";
+      const zeigen = () => {
+        box.innerHTML = `
+          <span class="leise">Logo (optional, erscheint oben rechts)</span>
+          <div class="logo-zeile">
+            ${logo ? `<img src="${h(logo)}" alt="Logo">` : `<span class="leise">kein Logo</span>`}
+            <label class="btn klein">${logo ? "Ändern" : "Bild wählen"}<input type="file" accept="image/*" hidden data-logo></label>
+            ${logo ? `<button type="button" class="btn klein gefahr" data-logo-weg>Entfernen</button>` : ""}
+          </div>`;
+        $("[data-logo]", box).onchange = async (e) => {
+          const d = e.target.files[0];
+          if (!d) return;
+          const neu = await versuch(() => logoVerkleinern(d));
+          if (neu) { logo = neu; zeigen(); }
+        };
+        const weg = $("[data-logo-weg]", box);
+        if (weg) weg.onclick = () => { logo = null; zeigen(); };
+      };
+      zeigen();
+      $(".sheet-inhalt", form).insertBefore(box, form.elements.kleinunternehmer.closest("label").nextSibling);
+    },
+    async speichern(d) {
+      d.preise_brutto = d.preise_brutto !== "false";
+      d.mwst_satz ??= 19;
+      d.zahlungsziel ??= 14;
+      for (const k of ["iban", "bic", "ust_id"]) if (d[k]) d[k] = d[k].toUpperCase();
+      d.logo = logo;
+      await firmaSpeichern(d);
+      toast("Firmendaten gespeichert");
+      if (danach) setTimeout(danach, 50);
+    },
+  });
+}
+
+function belegStatus(b) {
+  if (b.art === "kostenvoranschlag") return b.daten.gueltig_bis < heute() ? ["abgelaufen", ""] : ["gültig", "blau"];
+  if (b.art === "storno") return ["Storno", ""];
+  if (b.storniert) return ["storniert", ""];
+  if (b.bezahlt_am) return ["bezahlt", "gruen"];
+  if (b.daten.faellig && b.daten.faellig < heute()) return ["überfällig", "rot"];
+  return ["offen", "gelb"];
+}
+
+const BELEG_SYMBOL = { rechnung: "🧾", storno: "↩️", kostenvoranschlag: "📝" };
+
+function belegZeile(b, mitKunde = true) {
+  const [st, farbe] = belegStatus(b);
+  return `
+    <div class="zeile" data-beleg="${b.id}">
+      <div class="avatar">${BELEG_SYMBOL[b.art]}</div>
+      <div class="inhalt">
+        <strong>${h(ART_NAME[b.art])} ${h(b.nummer)}</strong>
+        <small>${datum(b.datum)}${mitKunde && b.daten.kunde?.name ? " · " + h(b.daten.kunde.name) : ""}${b.daten.fahrzeug?.kennzeichen ? " · " + h(b.daten.fahrzeug.kennzeichen) : ""}</small>
+      </div>
+      <div class="betrag"><b class="${b.storniert ? "durch" : ""}">${euro(Math.round(b.brutto * 100))}</b><span class="badge ${farbe}">${st}</span></div>
+    </div>`;
+}
+
+function belegZeilenAktivieren(root, belege) {
+  $$("[data-beleg]", root).forEach((el) => (el.onclick = () => belegAnsicht(belege.find((b) => b.id === el.dataset.beleg))));
+}
+
+async function belegFormular(art, { auftrag, fahrzeug, kunde, teile, belege }) {
+  const firma = await firmaLaden();
+  const luecken = firmaLuecken(firma);
+  if (art === "rechnung" && luecken.length) {
+    alert(`Bevor die erste Rechnung geschrieben werden kann, fehlen noch Firmendaten:\n\n• ${luecken.join("\n• ")}\n\nDas muss nur einmal eingetragen werden.`);
+    return firmaFormular(() => belegFormular(art, { auftrag, fahrzeug, kunde, teile, belege }));
+  }
+  if (art === "kostenvoranschlag" && !firma?.name) {
+    return firmaFormular(() => belegFormular(art, { auftrag, fahrzeug, kunde, teile, belege }));
+  }
+  const r = berechnen(positionenAusAuftrag(auftrag, teile), {
+    kleinunternehmer: !!firma.kleinunternehmer, preise_brutto: firma.preise_brutto !== false, mwst_satz: firma.mwst_satz ?? 19,
+  });
+  if (!r.positionen.length) return alert("Im Auftrag sind noch keine Teile und kein Arbeitslohn eingetragen.");
+  const offeneRechnung = belege.find((b) => b.art === "rechnung" && !b.storniert);
+  if (art === "rechnung" && offeneRechnung && !confirm(`Für diesen Auftrag gibt es schon die Rechnung ${offeneRechnung.nummer}.\n\nTrotzdem eine weitere Rechnung erstellen?\n(Zum Korrigieren die alte besser stornieren.)`)) return;
+
+  const warnungen = [];
+  if (!kunde?.adresse) warnungen.push("Beim Kunden ist keine Adresse gespeichert. Auf Rechnungen über 250 € muss die Anschrift des Kunden stehen.");
+  if (teile.some((t) => t.preis == null)) warnungen.push("Mindestens ein Teil hat keinen Preis und wird mit 0 € berechnet.");
+  const summen = !r.satz ? [["Gesamt", r.brutto, true]]
+    : firma.preise_brutto !== false ? [["Gesamt (brutto)", r.brutto, true], ["darin MwSt. " + zahl(r.satz) + " %", r.mwst]]
+    : [["Netto", r.netto], ["+ MwSt. " + zahl(r.satz) + " %", r.mwst], ["Gesamt (brutto)", r.brutto, true]];
+  const oben = `
+    <div class="karte vorschau voll">
+      ${r.positionen.map((p) => `<div><span>${zahl(p.menge)} × ${h(p.text)}</span><b>${euro(p.gesamt)}</b></div>`).join("")}
+      ${summen.map(([k, v, fett]) => `<div class="${fett ? "gesamt" : "klein"}"><span>${k}</span><b>${euro(v)}</b></div>`).join("")}
+    </div>
+    ${warnungen.map((w) => `<p class="hinweis voll">⚠️ ${h(w)}</p>`).join("")}
+    ${art === "rechnung" ? `<p class="leise voll">Die Rechnung bekommt die nächste fortlaufende Nummer und kann danach <b>nicht mehr geändert</b> werden.
+      Fehler korrigiert man mit „Stornieren“ und einer neuen Rechnung.</p>` : ""}`;
+  formular({
+    titel: art === "rechnung" ? "Rechnung erstellen" : "Kostenvoranschlag",
+    knopf: "Erstellen",
+    oben,
+    felder: art === "rechnung" ? [
+      { name: "datum", label: "Rechnungsdatum", typ: "datum", halb: true, pflicht: true },
+      { name: "leistungsdatum", label: "Leistungsdatum", typ: "datum", halb: true, pflicht: true },
+      { name: "zahlung", label: "Zahlung", typ: "select", optionen: Object.entries(ZAHLUNG) },
+      { name: "zahlungsziel", label: "Zahlbar innerhalb von … Tagen", typ: "ganzzahl" },
+      { name: "hinweis", label: "Zusätzlicher Text auf der Rechnung (optional)", typ: "textarea", platzhalter: "z.B. Altteile wurden entsorgt." },
+    ] : [
+      { name: "datum", label: "Datum", typ: "datum", halb: true, pflicht: true },
+      { name: "gueltig_bis", label: "Gültig bis", typ: "datum", halb: true, pflicht: true },
+      { name: "hinweis", label: "Zusätzlicher Text (optional)", typ: "textarea" },
+    ],
+    werte: {
+      datum: heute(), leistungsdatum: auftrag.datum || heute(), zahlung: "ueberweisung", zahlungsziel: firma.zahlungsziel ?? 14,
+      gueltig_bis: tagKey(Date.now() + 30 * 864e5),
+    },
+    setup(form) {
+      const z = form.elements.zahlung;
+      if (!z) return;
+      const ziel = form.elements.zahlungsziel.closest("label");
+      z.onchange = () => (ziel.hidden = z.value !== "ueberweisung");
+    },
+    async speichern(opt) {
+      const beleg = await belegErstellen({ art, auftrag, fahrzeug, kunde, teile, opt });
+      toast(`${ART_NAME[art]} ${beleg.nummer} erstellt`);
+      setTimeout(() => belegAnsicht(beleg), 50);
+    },
+  });
+}
+
+function belegAnsicht(beleg) {
+  const b = beleg.daten;
+  const [st, farbe] = belegStatus(beleg);
+  const modal = document.createElement("div");
+  modal.className = "modal";
+  const istRechnung = beleg.art === "rechnung";
+  modal.innerHTML = `
+    <div class="sheet">
+      <div class="sheet-kopf">
+        <button type="button" class="btn-text" data-zu>Schließen</button>
+        <strong>${h(belegTitel(beleg))}</strong>
+        <span style="width:80px"></span>
+      </div>
+      <div class="sheet-inhalt beleg">
+        <div class="karte info voll">
+          <div class="info-zeile"><span>Kunde</span><b>${h(b.kunde?.name || "–")}</b></div>
+          ${b.fahrzeug?.kennzeichen ? `<div class="info-zeile"><span>Fahrzeug</span><b>${h([b.fahrzeug.kennzeichen, b.fahrzeug.marke, b.fahrzeug.modell].filter(Boolean).join(" "))}</b></div>` : ""}
+          <div class="info-zeile"><span>Datum</span><b>${datum(b.datum)}</b></div>
+          <div class="info-zeile"><span>Betrag</span><b>${euro(b.brutto)}</b></div>
+          <div class="info-zeile"><span>Status</span><b><span class="badge ${farbe}">${st}</span>
+            ${beleg.bezahlt_am && istRechnung ? ` am ${datum(beleg.bezahlt_am)}` : ""}
+            ${istRechnung && !beleg.bezahlt_am && !beleg.storniert && b.faellig ? ` · fällig ${datum(b.faellig)}` : ""}
+            ${beleg.art === "kostenvoranschlag" ? ` bis ${datum(b.gueltig_bis)}` : ""}</b></div>
+          ${b.storno_zu ? `<div class="info-zeile"><span>Storniert</span><b>Rechnung ${h(b.storno_zu.nummer)}</b></div>` : ""}
+        </div>
+        <p class="leise voll mitte" data-laden>⏳ PDF wird erstellt …</p>
+        <button class="btn primaer breit" data-teilen hidden>📤 PDF senden (WhatsApp, E-Mail …)</button>
+        <button class="btn breit" data-download disabled>📄 PDF ansehen / speichern</button>
+        ${istRechnung && !beleg.storniert ? `<button class="btn breit" data-bezahlt>${beleg.bezahlt_am ? "Doch nicht bezahlt" : "✓ Als bezahlt markieren"}</button>` : ""}
+        ${beleg.auftrag_id && !location.hash.endsWith(beleg.auftrag_id) ? `<a class="btn breit" href="#/auftrag/${beleg.auftrag_id}" data-zum-auftrag>Zum Auftrag ›</a>` : ""}
+        ${istRechnung && !beleg.storniert ? `<button class="btn breit gefahr" data-storno>Stornieren …</button>` : ""}
+        ${beleg.art === "kostenvoranschlag" ? `<button class="btn breit gefahr" data-weg>Kostenvoranschlag löschen</button>` : ""}
+      </div>
+    </div>`;
+  dialogOffen = true;
+  const zu = () => {
+    modal.remove();
+    dialogOffen = false;
+    if (renderWartet) { renderWartet = false; render(); }
+  };
+  $("[data-zu]", modal).onclick = zu;
+  modal.addEventListener("click", (e) => e.target === modal && zu());
+  const za = $("[data-zum-auftrag]", modal);
+  if (za) za.onclick = zu;
+
+  // PDF sofort erzeugen, damit "Senden" direkt im Klick funktioniert (iPhone verlangt das)
+  let datei;
+  (async () => {
+    const firma = await firmaLaden().catch(() => null);
+    datei = pdfDatei(beleg, await pdfErzeugen(beleg, firma?.logo));
+  })().then(() => {
+    $("[data-laden]", modal).hidden = true;
+    $("[data-teilen]", modal).hidden = !kannTeilen(datei);
+    $("[data-download]", modal).disabled = false;
+  }).catch((e) => {
+    console.error(e);
+    $("[data-laden]", modal).textContent = "PDF konnte nicht erstellt werden: " + e.message;
+  });
+  $("[data-teilen]", modal).onclick = () => versuch(() => pdfTeilen(beleg, datei));
+  $("[data-download]", modal).onclick = () => datei && pdfHerunterladen(datei);
+
+  const bz = $("[data-bezahlt]", modal);
+  if (bz) bz.onclick = () => versuch(async () => {
+    await db.update("belege", beleg.id, { bezahlt_am: beleg.bezahlt_am ? null : heute() });
+    toast(beleg.bezahlt_am ? "Als offen markiert" : "Als bezahlt markiert");
+    zu(); render();
+  });
+  const sb = $("[data-storno]", modal);
+  if (sb) sb.onclick = () => versuch(async () => {
+    if (!confirm(`Rechnung ${beleg.nummer} stornieren?\n\nEs wird eine Stornorechnung mit eigener Nummer erstellt, die den Betrag aufhebt. ` +
+      `Das lässt sich nicht rückgängig machen.\n\nDanach kann eine neue, korrigierte Rechnung erstellt werden.`)) return;
+    const storno = await stornieren(beleg);
+    toast(`Stornorechnung ${storno.nummer} erstellt`);
+    zu(); render();
+    setTimeout(() => belegAnsicht(storno), 50);
+  });
+  const wb = $("[data-weg]", modal);
+  if (wb) wb.onclick = () => versuch(async () => {
+    if (!confirm(`Kostenvoranschlag ${beleg.nummer} endgültig löschen?`)) return;
+    await db.remove("belege", beleg.id);
+    toast("Gelöscht");
+    zu(); render();
+  });
+  document.body.append(modal);
+}
+
+// ---------------------------------------------------------------------
 //  Bausteine für Listen
 // ---------------------------------------------------------------------
 const pfeil = `<span class="pfeil">›</span>`;
@@ -530,10 +807,11 @@ function montagDerWoche(d) {
 //  Ansichten
 // ---------------------------------------------------------------------
 async function viewStart() {
-  const [termine, auftraege, fahrzeuge, kunden, teile] = await Promise.all([
+  const [termine, auftraege, fahrzeuge, kunden, teile, belege] = await Promise.all([
     db.list("termine", { order: "beginn" }), db.list("auftraege", { order: "datum" }),
-    db.list("fahrzeuge"), db.list("kunden"), db.list("teile", { order: "name" }),
+    db.list("fahrzeuge"), db.list("kunden"), db.list("teile", { order: "name" }), db.list("belege", { order: "datum" }),
   ]);
+  const ueberfaellig = belege.filter((b) => belegStatus(b)[0] === "überfällig");
   const km = Object.fromEntries(kunden.map((k) => [k.id, k]));
   const fm = Object.fromEntries(fahrzeuge.map((f) => [f.id, f]));
   const morgen = tagKey(Date.now() + 864e5);
@@ -556,6 +834,8 @@ async function viewStart() {
       ${tMorgen.length ? `<h2>Morgen</h2><div class="karte liste" id="t-morgen">${tMorgen.map((t) => terminZeile(t, km, fm)).join("")}</div>` : ""}
       <h2>Offene Aufträge (${offen.length})</h2>
       <div class="karte liste">${offen.map((a) => auftragZeile(a, fm[a.fahrzeug_id], km[fm[a.fahrzeug_id]?.kunde_id])).join("") || leer("Keine offenen Aufträge")}</div>
+      ${ueberfaellig.length ? `<h2>Rechnungen überfällig <a class="btn klein" href="#/belege">Alle ›</a></h2>
+        <div class="karte liste">${ueberfaellig.map((b) => belegZeile(b)).join("")}</div>` : ""}
       ${knapp.length ? `<h2>Teile nachbestellen</h2><div class="karte liste">${knapp.map((t) => `
         <a class="zeile" href="#/teile"><div class="inhalt"><strong>${h(t.name)}</strong><small>${h(t.artikelnr || "")}</small></div>
         <span class="badge rot">${zahl(t.bestand)} / min. ${zahl(t.mindestbestand)}</span></a>`).join("")}</div>` : ""}
@@ -567,6 +847,7 @@ async function viewStart() {
       $("[data-neu-termin]", root).onclick = () => terminFormular();
       $("[data-neu-kunde]", root).onclick = () => kundeFormular();
       terminZeilenAktivieren(root, termine);
+      belegZeilenAktivieren(root, ueberfaellig);
     },
   };
 }
@@ -695,14 +976,20 @@ async function viewFahrzeug(id) {
 async function viewAuftrag(id) {
   const a = await db.get("auftraege", id);
   if (!a) return nichtGefunden();
-  const [f, teile, fotos] = await Promise.all([
+  const [f, teile, fotos, belege, firma] = await Promise.all([
     db.get("fahrzeuge", a.fahrzeug_id),
     db.list("auftrag_teile", { eq: { auftrag_id: id } }),
     db.list("fotos", { eq: { auftrag_id: id }, order: "created_at", asc: false }),
+    db.list("belege", { eq: { auftrag_id: id }, order: "created_at", asc: false }),
+    firmaLaden(),
   ]);
   const kunde = f && (await db.get("kunden", f.kunde_id));
   const summeTeile = teile.reduce((s, t) => s + Number(t.menge) * Number(t.preis || 0), 0);
-  const gesamt = summeTeile + Number(a.arbeitslohn || 0);
+  const r = berechnen(positionenAusAuftrag(a, teile), {
+    kleinunternehmer: !!firma?.kleinunternehmer, preise_brutto: firma?.preise_brutto !== false, mwst_satz: firma?.mwst_satz ?? 19,
+  });
+  const gesamt = r.brutto / 100;
+  const netto = r.satz && firma?.preise_brutto === false;
   return {
     titel: a.titel,
     zurueck: "#/fahrzeug/" + a.fahrzeug_id,
@@ -730,8 +1017,15 @@ async function viewAuftrag(id) {
       <div class="karte summe">
         <div><span>Teile</span><b>${money(summeTeile)}</b></div>
         <div><span>Arbeitslohn</span><b>${money(a.arbeitslohn || 0)}</b></div>
-        <div class="gesamt"><span>Gesamt (brutto)</span><b>${money(gesamt)}</b></div>
+        ${netto ? `<div><span>+ MwSt. ${zahl(r.satz)} %</span><b>${money(r.mwst / 100)}</b></div>` : ""}
+        <div class="gesamt"><span>Gesamt${r.satz ? " (brutto)" : ""}</span><b>${money(gesamt)}</b></div>
       </div>
+      <h2>Rechnung & Kostenvoranschlag</h2>
+      <div class="schnell">
+        <button class="btn primaer" data-beleg-neu="rechnung">🧾 Rechnung</button>
+        <button class="btn" data-beleg-neu="kostenvoranschlag">📝 Kostenvoranschlag</button>
+      </div>
+      ${belege.length ? `<div class="karte liste abstand-oben">${belege.map((b) => belegZeile(b, false)).join("")}</div>` : ""}
       <h2>Fotos zum Auftrag (${fotos.length})</h2>
       ${galerieHtml(fotos, { fahrzeug_id: a.fahrzeug_id, auftrag_id: id })}
     `,
@@ -747,6 +1041,8 @@ async function viewAuftrag(id) {
       const bn = $("[data-benachrichtigen]", root);
       if (bn) bn.onclick = fertigMelden;
       $("[data-neu-teil]", root).onclick = () => auftragTeilFormular(a);
+      $$("[data-beleg-neu]", root).forEach((b) => (b.onclick = () => versuch(() => belegFormular(b.dataset.belegNeu, { auftrag: a, fahrzeug: f, kunde, teile, belege }))));
+      belegZeilenAktivieren(root, belege);
       $$("[data-teil-weg]", root).forEach((b) => (b.onclick = () => versuch(async () => {
         const t = teile.find((x) => x.id === b.dataset.teilWeg);
         if (!confirm(`„${t.bezeichnung}“ entfernen?${t.teil_id ? " (Wird wieder ins Lager gebucht.)" : ""}`)) return;
@@ -969,9 +1265,19 @@ async function viewMehr() {
     if (z.fotos?.length && e.typ !== "foto") teile.push(`${z.fotos.length} Foto(s)`);
     return teile.length ? " · mit " + teile.join(", ") : "";
   };
+  const firma = await firmaLaden();
+  const luecken = firmaLuecken(firma);
   return {
     titel: "Mehr",
     html: `
+      <h2>Rechnungen</h2>
+      <div class="karte liste">
+        <a class="zeile" href="#/belege"><div class="avatar">🧾</div><div class="inhalt"><strong>Rechnungen & Kostenvoranschläge</strong>
+          <small>Übersicht, offene Beträge, erneut senden</small></div>${pfeil}</a>
+        <button class="zeile knopf-zeile" data-firma><div class="avatar">🏢</div><div class="inhalt"><strong>Firmendaten für Rechnungen</strong>
+          <small>${luecken.length ? "⚠️ Fehlt noch: " + h(luecken.join(", ")) : h([firma.name, firma.plz_ort].filter(Boolean).join(" · "))}</small></div>${pfeil}</button>
+      </div>
+
       <h2>Handy-Kalender</h2>
       <div class="karte text-block">
         <p>Sollen Termine im Kalender <b>dieses Geräts</b> erscheinen?</p>
@@ -1016,7 +1322,7 @@ async function viewMehr() {
 
       <h2>Datensicherung</h2>
       <div class="karte text-block">
-        <p>Lädt <b>alle Daten</b> als ZIP-Datei herunter: Kunden, Fahrzeuge, Aufträge, Termine, Teile und auf Wunsch alle Fotos.
+        <p>Lädt <b>alle Daten</b> als ZIP-Datei herunter: Kunden, Fahrzeuge, Aufträge, Termine, Teile, Rechnungen und auf Wunsch alle Fotos.
         Die Datei am besten auf einen USB-Stick oder in eine Cloud (z.B. Google Drive) kopieren. <b>Empfehlung: einmal im Monat.</b></p>
         <p class="leise">Letzte Sicherung auf diesem Gerät: <b>${l ? datum(l) + ", " + uhrzeit(l) + " Uhr" : "noch nie"}</b></p>
         <button class="btn primaer breit" data-sichern="1">💾 Sicherung mit Fotos herunterladen</button>
@@ -1051,6 +1357,7 @@ async function viewMehr() {
       </div>
     `,
     nachher(root) {
+      $("[data-firma]", root).onclick = () => versuch(() => firmaFormular());
       $$("[data-kal-modus]", root).forEach((b) => (b.onclick = () => versuch(async () => {
         const modus = b.dataset.kalModus;
         if (kal.modus === "abo" && modus !== "abo" && ABO_MOEGLICH) {
@@ -1109,7 +1416,7 @@ async function viewMehr() {
         if (r) {
           const a = r.anzahl;
           alert(`Sicherung vom ${datum(r.erstellt)} eingespielt:\n\n` +
-            `${a.kunden || 0} Kunden\n${a.fahrzeuge || 0} Fahrzeuge\n${a.auftraege || 0} Aufträge\n${a.termine || 0} Termine\n${a.teile || 0} Teile\n${a.fotos || 0} Fotos` +
+            `${a.kunden || 0} Kunden\n${a.fahrzeuge || 0} Fahrzeuge\n${a.auftraege || 0} Aufträge\n${a.termine || 0} Termine\n${a.teile || 0} Teile\n${a.fotos || 0} Fotos\n${a.belege || 0} neue Rechnungen/Kostenvoranschläge` +
             (r.ohneDatei ? `\n\n${r.ohneDatei} Foto(s) waren nicht in der Sicherung enthalten und wurden übersprungen.` : ""));
           render();
         }
@@ -1132,6 +1439,43 @@ async function viewMehr() {
   };
 }
 
+let belegFilter = "offen";
+async function viewBelege() {
+  const belege = (await db.list("belege", { order: "datum", asc: false }))
+    .sort((a, b) => b.datum.localeCompare(a.datum) || b.nummer.localeCompare(a.nummer));
+  const offen = belege.filter((b) => b.art === "rechnung" && !b.bezahlt_am && !b.storniert);
+  const auswahl = {
+    offen,
+    rechnungen: belege.filter((b) => b.art !== "kostenvoranschlag"),
+    kv: belege.filter((b) => b.art === "kostenvoranschlag"),
+  }[belegFilter];
+  const summeOffen = offen.reduce((s, b) => s + Math.round(b.brutto * 100), 0);
+  // Umsatz dieses Jahres: Rechnungen minus Stornos
+  const jahr = String(new Date().getFullYear());
+  const umsatz = belege.filter((b) => b.art !== "kostenvoranschlag" && b.datum.startsWith(jahr)).reduce((s, b) => s + Math.round(b.brutto * 100), 0);
+  return {
+    titel: "Rechnungen",
+    zurueck: "#/mehr",
+    html: `
+      <div class="kacheln">
+        <div class="karte kachel"><small>Offen</small><b>${euro(summeOffen)}</b><small>${offen.length} Rechnung${offen.length === 1 ? "" : "en"}</small></div>
+        <div class="karte kachel"><small>Umsatz ${jahr}</small><b>${euro(umsatz)}</b><small>brutto, Stornos abgezogen</small></div>
+      </div>
+      <div class="segment">
+        <button class="${belegFilter === "offen" ? "an" : ""}" data-bfilter="offen">Offen</button>
+        <button class="${belegFilter === "rechnungen" ? "an" : ""}" data-bfilter="rechnungen">Rechnungen</button>
+        <button class="${belegFilter === "kv" ? "an" : ""}" data-bfilter="kv">Voranschläge</button>
+      </div>
+      <div class="karte liste abstand-oben">${auswahl.map((b) => belegZeile(b)).join("") || leer(
+        belegFilter === "offen" ? "Keine offenen Rechnungen 👍" : "Noch nichts erstellt. Rechnungen schreibt man im Auftrag.")}</div>
+    `,
+    nachher(root) {
+      $$("[data-bfilter]", root).forEach((b) => (b.onclick = () => { belegFilter = b.dataset.bfilter; render(); }));
+      belegZeilenAktivieren(root, auswahl);
+    },
+  };
+}
+
 function nichtGefunden() {
   return { titel: "Nicht gefunden", zurueck: "#/start", html: `<div class="karte">${leer("Dieser Eintrag existiert nicht (mehr).")}</div>` };
 }
@@ -1142,8 +1486,9 @@ function nichtGefunden() {
 const ROUTEN = {
   start: viewStart, kunden: viewKunden, kunde: viewKunde, fahrzeug: viewFahrzeug,
   auftrag: viewAuftrag, termine: viewTermine, teile: viewTeile, mehr: viewMehr, erinnerungen: viewErinnerungen,
+  belege: viewBelege,
 };
-const TAB_VON = { start: "start", kunden: "kunden", kunde: "kunden", fahrzeug: "kunden", auftrag: "kunden", termine: "termine", teile: "teile", mehr: "mehr", erinnerungen: "start" };
+const TAB_VON = { start: "start", kunden: "kunden", kunde: "kunden", fahrzeug: "kunden", auftrag: "kunden", termine: "termine", teile: "teile", mehr: "mehr", erinnerungen: "start", belege: "mehr" };
 
 let renderNr = 0;
 let letzteRoute = "";
