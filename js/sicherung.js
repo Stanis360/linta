@@ -1,7 +1,7 @@
 // Datensicherung: alles als ZIP herunterladen (JSON + Excel-Tabellen + Fotos) und wieder einspielen.
 import { db } from "./db.js";
 
-const TABELLEN = ["kunden", "teile", "fahrzeuge", "auftraege", "auftrag_teile", "fotos", "termine"];
+const TABELLEN = ["kunden", "teile", "fahrzeuge", "auftraege", "auftrag_teile", "fotos", "termine", "belege", "firma"];
 const LETZTE = "werkstatt_letzte_sicherung";
 
 let jszipLaden;
@@ -28,6 +28,7 @@ function csv(rows) {
   const zelle = (v) => {
     if (v == null) return "";
     if (typeof v === "number") v = String(v).replace(".", ",");
+    if (typeof v === "object") v = JSON.stringify(v);
     v = String(v);
     return /[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
   };
@@ -109,9 +110,24 @@ export async function sicherungEinspielen(datei, fortschritt = () => {}) {
 
   const anzahl = {};
   for (const name of TABELLEN) {
-    const rows = (t[name] || []).map(({ user_id, ...r }) => r);
+    let rows = (t[name] || []).map(({ user_id, ...r }) => r);
     if (!rows.length) continue;
     fortschritt(`Spiele ${name} ein …`);
+    if (name === "firma") {
+      // Es gibt nur einen Firmendaten-Eintrag: vorhandenen überschreiben statt zweiten anlegen
+      const { id, created_at, ...daten } = rows[0];
+      const [vorhanden] = await db.list("firma");
+      if (vorhanden) await db.update("firma", vorhanden.id, daten); else await db.insert("firma", daten);
+      continue;
+    }
+    if (name === "belege") {
+      // Rechnungen sind festgeschrieben: nur fehlende ergänzen, vorhandene nie überschreiben
+      const vorhanden = new Set((await db.list("belege")).map((b) => b.id));
+      rows = rows.filter((r) => !vorhanden.has(r.id));
+      if (rows.length) await db.upsert(name, rows);
+      anzahl[name] = rows.length;
+      continue;
+    }
     await db.upsert(name, rows);
     anzahl[name] = rows.length;
   }

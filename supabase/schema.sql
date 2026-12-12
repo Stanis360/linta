@@ -124,6 +124,69 @@ create table if not exists kalender_abos (
   created_at        timestamptz not null default now()
 );
 
+-- Firmendaten für Rechnungen und Kostenvoranschläge (eine Zeile pro Benutzer)
+create table if not exists firma (
+  id                uuid primary key default gen_random_uuid(),
+  user_id           uuid not null default auth.uid() unique references auth.users on delete cascade,
+  name              text,
+  inhaber           text,
+  strasse           text,
+  plz_ort           text,
+  telefon           text,
+  email             text,
+  steuernummer      text,
+  ust_id            text,
+  bank              text,
+  iban              text,
+  bic               text,
+  kleinunternehmer  boolean not null default false,
+  mwst_satz         numeric(4,1) not null default 19,
+  preise_brutto     boolean not null default true,
+  zahlungsziel      int not null default 14,
+  fusstext          text,
+  logo              text,
+  created_at        timestamptz not null default now()
+);
+
+-- Rechnungen, Stornorechnungen und Kostenvoranschläge.
+-- "daten" enthält eine vollständige Kopie aller Angaben zum Zeitpunkt der Erstellung,
+-- damit die Rechnung später genau so wieder erzeugt werden kann.
+-- auftrag_id / kunde_id absichtlich ohne Verknüpfung: Rechnungen bleiben erhalten,
+-- auch wenn Kunde oder Auftrag gelöscht werden (Aufbewahrungspflicht 10 Jahre).
+create table if not exists belege (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users on delete cascade,
+  art         text not null check (art in ('rechnung','storno','kostenvoranschlag')),
+  nummer      text not null,
+  datum       date not null,
+  auftrag_id  uuid,
+  kunde_id    uuid,
+  storno_von  uuid,
+  storniert   boolean not null default false,
+  bezahlt_am  date,
+  brutto      numeric(12,2) not null,
+  daten       jsonb not null,
+  created_at  timestamptz not null default now(),
+  unique (user_id, nummer)
+);
+create index if not exists belege_auftrag_idx on belege (auftrag_id);
+
+-- Festgeschriebene Rechnungen dürfen nicht mehr verändert werden.
+-- Erlaubt bleibt nur: als bezahlt markieren und als storniert kennzeichnen.
+create or replace function belege_schutz() returns trigger language plpgsql as $$
+begin
+  if new.art is distinct from old.art or new.nummer is distinct from old.nummer
+     or new.datum is distinct from old.datum or new.brutto is distinct from old.brutto
+     or new.daten is distinct from old.daten or new.storno_von is distinct from old.storno_von
+     or new.kunde_id is distinct from old.kunde_id or new.auftrag_id is distinct from old.auftrag_id
+     or (old.storniert and not new.storniert) then
+    raise exception 'Rechnungen können nach dem Erstellen nicht mehr geändert werden. Bitte stornieren und neu erstellen.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists belege_schutz on belege;
+create trigger belege_schutz before update on belege for each row execute function belege_schutz();
+
 create index if not exists fahrzeuge_kunde_idx     on fahrzeuge (kunde_id);
 create index if not exists auftraege_fahrzeug_idx  on auftraege (fahrzeug_id);
 create index if not exists auftrag_teile_idx       on auftrag_teile (auftrag_id);
@@ -135,7 +198,7 @@ create index if not exists termine_beginn_idx      on termine (beginn);
 do $$
 declare t text;
 begin
-  foreach t in array array['kunden','fahrzeuge','auftraege','teile','auftrag_teile','fotos','termine','papierkorb','kalender_abos']
+  foreach t in array array['kunden','fahrzeuge','auftraege','teile','auftrag_teile','fotos','termine','papierkorb','kalender_abos','firma']
   loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists "nur eigene daten" on %I', t);
@@ -145,12 +208,24 @@ begin
   end loop;
 end $$;
 
+-- Belege: lesen, anlegen, ändern (nur bezahlt/storniert, siehe Trigger).
+-- Löschen nur bei Kostenvoranschlägen – Rechnungen werden storniert, nie gelöscht.
+alter table belege enable row level security;
+drop policy if exists "belege lesen"    on belege;
+drop policy if exists "belege anlegen"  on belege;
+drop policy if exists "belege aendern"  on belege;
+drop policy if exists "belege loeschen" on belege;
+create policy "belege lesen"   on belege for select to authenticated using (user_id = auth.uid());
+create policy "belege anlegen" on belege for insert to authenticated with check (user_id = auth.uid());
+create policy "belege aendern" on belege for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "belege loeschen" on belege for delete to authenticated using (user_id = auth.uid() and art = 'kostenvoranschlag');
+
 -- ---------- Live-Synchronisierung zwischen Geräten ----------
 
 do $$
 declare t text;
 begin
-  foreach t in array array['kunden','fahrzeuge','auftraege','teile','auftrag_teile','fotos','termine','papierkorb']
+  foreach t in array array['kunden','fahrzeuge','auftraege','teile','auftrag_teile','fotos','termine','papierkorb','firma','belege']
   loop
     if not exists (
       select 1 from pg_publication_tables

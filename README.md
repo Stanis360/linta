@@ -12,6 +12,8 @@ Eine einfache App für eine Kfz-Werkstatt. Sie läuft auf **Handy, Tablet und PC
 - **Teile-Lager**: Bestand, Mindestbestand, Preise, Lagerort. Wird ein Teil in einen Auftrag eingetragen, bucht die App es automatisch aus dem Lager aus.
 - **Startseite**: Termine von heute und morgen, offene Aufträge, Teile zum Nachbestellen, TÜV bald fällig
 - **Suche** nach Name, Kennzeichen, Telefon, FIN oder Motorcode
+- **Rechnungen und Kostenvoranschläge als PDF** direkt aus dem Auftrag, mit fortlaufender Nummer, zum Senden per WhatsApp oder E-Mail.
+  Dazu gibt es eine Übersicht über offene Rechnungen und Stornorechnungen.
 - **Kunden per WhatsApp/SMS benachrichtigen**: „Auto ist fertig“, TÜV-Erinnerung, Terminerinnerung, mit fertigen Texten
 - **Papierkorb** (30 Tage) und **Datensicherung** als ZIP-Datei inkl. Fotos
 - **Termine im Handy-Kalender**: aufs iPhone automatisch per Kalender-Abo (pro Gerät ein- oder ausschaltbar)
@@ -115,6 +117,38 @@ deren TÜV abgelaufen ist oder bis Ende nächsten Monats fällig wird. Die App m
 > „Dürfen wir Sie erinnern, wenn der TÜV fällig ist?“ „Auto ist fertig“ und Terminerinnerungen sind keine Werbung,
 > dafür braucht es kein Häkchen.
 
+## Rechnungen & Kostenvoranschläge
+
+> **Wer die App schon benutzt:** einmal den kompletten Inhalt von [`supabase/schema.sql`](supabase/schema.sql) im Supabase-SQL-Editor
+> erneut ausführen (**Run**). Damit werden die Tabellen für Rechnungen angelegt. Vorhandene Daten bleiben erhalten.
+
+**Einmalig:** **Mehr → Firmendaten für Rechnungen** ausfüllen: Name, Anschrift, Steuernummer (oder USt-IdNr.), Bankverbindung,
+auf Wunsch auch ein Logo. Dort wird auch eingestellt, ob die Preise in der App **Brutto- oder Nettopreise** sind (Standard: brutto,
+also inkl. 19 % MwSt.) und ob die Werkstatt **Kleinunternehmer** nach § 19 UStG ist. Dann steht auf der Rechnung keine MwSt.
+
+**Rechnung schreiben:** Im Auftrag Teile und Arbeitslohn eintragen, dann unten **„🧾 Rechnung“** tippen.
+Die App zeigt eine Vorschau und fragt nach Rechnungsdatum, Leistungsdatum und Zahlungsart
+(Überweisung mit Zahlungsziel, bar oder mit Karte bezahlt). Nach **„Erstellen“**:
+- **„📤 PDF senden“** öffnet am Handy das Teilen-Menü. Darüber geht das PDF an WhatsApp, Mail usw.
+- **„📄 PDF ansehen / speichern“** lädt das PDF herunter, z.B. am PC zum Drucken.
+
+**Kostenvoranschlag:** genauso, mit **„📝 Kostenvoranschlag“**. Er bekommt eigene Nummern (KV-2026-001 …) und darf gelöscht werden.
+
+**Übersicht:** **Mehr → Rechnungen & Kostenvoranschläge** zeigt offene Beträge, den Umsatz des Jahres und alle Rechnungen.
+Eine Rechnung antippen, dann **„✓ Als bezahlt markieren“**. Überfällige Rechnungen erscheinen auch auf der Startseite.
+
+> ⚖️ **Wichtig zu Rechnungen**
+> - Rechnungsnummern laufen **fortlaufend** pro Jahr (2026-0001, 2026-0002 …), auch wenn mehrere Geräte gleichzeitig Rechnungen schreiben.
+> - Eine erstellte Rechnung ist **festgeschrieben**: Sie kann nicht mehr geändert oder gelöscht werden, auch nicht direkt in der
+>   Datenbank. Ist ein Fehler drin: Rechnung antippen, dann **„Stornieren“**. Das erzeugt eine **Stornorechnung** mit eigener
+>   Nummer. Danach eine neue, korrigierte Rechnung erstellen.
+> - Die App speichert jede Rechnung mit allen Angaben so, wie sie erstellt wurde. Spätere Änderungen an Preisen, Kunde oder
+>   Firmendaten verändern alte Rechnungen nicht. Rechnungen bleiben auch erhalten, wenn Kunde oder Auftrag gelöscht werden.
+> - Rechnungen müssen **10 Jahre aufbewahrt** werden. Deshalb sind sie auch in der **Datensicherung** enthalten,
+>   also regelmäßig sichern.
+> - Die App ersetzt keine Buchhaltung. Für die Steuererklärung sollte der Steuerberater sagen, wie er die Rechnungen
+>   haben möchte (z.B. die PDFs oder die Tabelle `tabellen/belege.csv` aus der Datensicherung).
+
 ## Termine im Handy-Kalender
 
 Unter **Mehr → Handy-Kalender** wird für **jedes Gerät einzeln** eingestellt, wie Termine in den Kalender kommen:
@@ -167,7 +201,7 @@ einzutragen. Den alten Eintrag im Handy-Kalender muss man dann von Hand löschen
 
 ## Datensicherung & Papierkorb
 
-**Papierkorb:** Alles, was gelöscht wird (Kunden, Fahrzeuge, Aufträge, Termine, Teile, Fotos), landet zuerst im
+**Papierkorb:** Alles, was gelöscht wird (Kunden, Fahrzeuge, Aufträge, Termine, Teile, Fotos, aber nie Rechnungen), landet zuerst im
 Papierkorb, und zwar **inklusive aller zugehörigen Daten**. Ein gelöschter Kunde kommt also mit seinen Fahrzeugen, Aufträgen und Fotos zurück.
 Wiederherstellen geht unter **Mehr → Papierkorb**. Nach **30 Tagen** wird ein Eintrag endgültig entfernt.
 
@@ -196,11 +230,13 @@ js/papierkorb.js      Papierkorb (30 Tage, inkl. abhängiger Daten)
 js/sicherung.js       Datensicherung als ZIP (JSON + CSV + Fotos) und Einspielen
 js/kalender.js        Termine in den Handy-Kalender (ics-Datei / Google Kalender / Abo)
 js/nachrichten.js     WhatsApp/SMS mit Textvorlagen
+js/rechnung.js        Rechnungen, Stornos, Kostenvoranschläge: Nummern, Beträge, PDF
 supabase/functions/kalender/index.ts   Edge Function: Termine als abonnierbarer Kalender
 sw.js                 Service Worker (App-Dateien zwischenspeichern)
 supabase/schema.sql   Tabellen, Zugriffsschutz, Realtime, Foto-Speicher
 vendor/supabase.js    Supabase-Bibliothek v2.45.4 (MIT-Lizenz)
 vendor/jszip.min.js   JSZip v3.10.1 (MIT-Lizenz)
+vendor/jspdf.umd.min.js  jsPDF v2.5.2 (MIT-Lizenz)
 ```
 
 Lokal testen: `python3 -m http.server 8080` im Projektordner, dann http://localhost:8080 öffnen.
