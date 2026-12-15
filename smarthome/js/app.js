@@ -515,10 +515,15 @@
       case "neu-verbinden": starten(); break;
       case "ambi-signal": ambilightSignal(el.dataset.id, JSON.parse(el.dataset.daten).rgb); break;
       case "demo-zuruecksetzen":
-        if (confirm("Alle Demo-Geräte auf den Anfangszustand zurücksetzen?")) {
-          try { localStorage.removeItem("sh-demo-v1"); } catch {}
-          starten().then(() => toast("Demo zurückgesetzt"));
+        // Zweimal tippen zum Bestätigen (ohne confirm(), das nicht überall erlaubt ist)
+        if (el.dataset.sicher !== "ja") {
+          el.dataset.sicher = "ja";
+          el.textContent = "Wirklich zurücksetzen? Nochmal tippen";
+          setTimeout(() => { el.dataset.sicher = ""; el.textContent = "Demo-Zuhause zurücksetzen"; }, 4000);
+          break;
         }
+        try { localStorage.removeItem("sh-demo-v1"); } catch {}
+        starten().then(() => toast("Demo zurückgesetzt"));
         break;
     }
   });
